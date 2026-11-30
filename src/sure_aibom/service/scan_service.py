@@ -52,7 +52,8 @@ class ScanResult:
 def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
     """입력을 확인하고 단계를 차례로 돌려 BOM 을 만든다. 입력에 문제가 있거나 syft·cdxgen 이 둘 다 BOM 을 내지 못하면 errors 만 돌려준다.
     단계마다 stage 로 한 줄씩 찍는다. 항목별 내용은 찍지 않고, 사용자가 할 일이 있는 것(건너뜀·실패)만 그 줄에 붙인다."""
-    # 도구를 돌리기 전에 입력을 본다 (경로로 준 대상이 있는가, --data 경로가 있는가, --data 허브 리비전이 있는가). 대상에서 걸리면 --data 는 보지 않는다
+    # 입력 확인: 도구를 돌리기 전에 본다 (경로로 준 대상이 있는가, --data 경로가 있는가, --data 허브 리비전이 있는가).
+    # 대상에서 걸리면 --data 는 보지 않는다. 문제가 없으면 시작 줄을 찍는다
     errors = check_target(target) or check_data_args(data)
     if errors:
         return ScanResult(errors=errors)
@@ -63,6 +64,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
     with tempfile.TemporaryDirectory(prefix="sure-aibom-", ignore_cleanup_errors=True) as tmp:   # 이미지를 푼 임시 폴더는 커서 끝나면 지운다
         workdir = Path(tmp)
 
+        # S-BOM (syft): 실패해도 멈추지 않고 failed 에 적어 두고 다음 단계로 간다
         try:
             docs.append(run_syft(target, workdir))
             stage("Generating S-BOM (syft)", groups(docs[-1].get("components") or []))
@@ -70,7 +72,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
             stage_failed("Generating S-BOM (syft)", e)
             failed.append("syft")
 
-        # 이미지는 syft 만 그대로 읽는다. M-BOM·D-BOM 단계는 이미지를 푼 디렉터리에 대해 돌린다 (engine/image_tar.py 참고).
+        # 이미지 받기·풀기: 대상이 디렉터리가 아닐 때만 한다. 이미지는 syft 만 그대로 읽고, M-BOM·D-BOM 단계는 이미지를 푼 디렉터리에 대해 돌린다 (engine/image_tar.py 참고)
         scan_dir: str | None = target
         image_name: str | None = None
         if not Path(target).is_dir():
@@ -93,6 +95,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
                     stage_failed("Unpacking image", e)
                     failed.append("unpacking image")
 
+        # M-BOM (cdxgen): 볼 디렉터리가 없으면(이미지를 풀지 못했으면) 건너뛴다
         ai_doc: dict | None = None                                # cdxgen 이 낸 문서. 병합 앞의 단계들이 이 문서를 고친다
         if scan_dir is None:
             stage("Generating M-BOM (cdxgen)", "skipped: image not unpacked")
@@ -105,6 +108,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
                 stage_failed("Generating M-BOM (cdxgen)", e)
                 failed.append("cdxgen")
 
+        # 둘 다 실패: syft 와 cdxgen 이 모두 문서를 내지 못했으면 뒤 단계를 하지 않고 끝낸다. 하나라도 있으면 계속한다
         if not docs and ai_doc is None:
             return ScanResult(errors=["neither syft nor cdxgen produced a BOM"], failed=failed)
         if ai_doc is None:
@@ -113,7 +117,10 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
         facts = Facts()                                           # CycloneDX 에 자리가 없어 메모리로만 들고 가는 값 (SPDX 출력만 쓴다)
         scan_dir = scan_dir or target                             # 이미지를 못 풀었으면 볼 디렉터리가 없다
 
-        ai_doc = discover_services(ai_doc, scan_dir)              # cdxgen 서비스 가운데 코드가 SDK 로 부르는 것만 (import 는 직접 읽는다)
+        # AI 서비스: cdxgen 이 낸 서비스 가운데 코드가 SDK 로 부르는 것만 남긴다 (import 는 직접 읽는다)
+        ai_doc = discover_services(ai_doc, scan_dir)
+
+        # M-BOM 보강: 로컬 모델 파일, Hub API, OWASP aibom-generator 순서로 채운다
         ai_doc = enrich_local_models(ai_doc, scan_dir)
 
         hub_models: dict = {}
@@ -126,7 +133,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
         for hf_id, reason in owasp["errors"].items():             # 보강은 선택 단계라 실패해도 failed 에 넣지 않고 이유만 알린다
             log(f"[sure-aibom]   {hf_id}: {reason}")
 
-        # 허브 모델 카드의 데이터셋은 M-BOM 보강이 받아 둔 Hub API 응답에서 읽는다 (같은 응답을 다시 받지 않는다)
+        # D-BOM: 허브 모델 카드의 데이터셋은 M-BOM 보강이 받아 둔 Hub API 응답에서 읽는다 (같은 응답을 다시 받지 않는다)
         datasets: dict = {}
         ai_doc = discover_datasets(ai_doc, scan_dir, report=datasets, data_paths=data,
                                    model_infos=hub_models["model_infos"], hub_reachable=hub_models["hub_reachable"], facts=facts)
@@ -137,17 +144,19 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
         for ref in datasets.get("unresolved_hub_data") or []:
             log(f"[sure-aibom] warning: huggingface.co lookup failed for {ref}, kept as given")
 
-        # 다 채운 뒤에 syft 문서와 하나로 합친다. 병합이 bom-ref 를 다시 매기면서 facts 의 기록도 새 bom-ref 로 옮긴다
+        # 병합: 다 채운 뒤에 syft 문서와 하나로 합친다. 병합이 bom-ref 를 다시 매기면서 facts 의 기록도 새 bom-ref 로 옮긴다
         merged = merge([*docs, ai_doc], root=scan_root(target, image_name), facts=facts)
         stage("Merging BOMs", count(len(merged["components"]), "component"))      # 합친 뒤의 수. 끝의 Wrote 줄이 세는 수와 같다
 
+        # 규제 필드: 앞 단계들이 모아 둔 값을 aibom-v0.6 필드로 옮긴다. 형태는 spec 이 정한다 (1.7 은 properties 형, v0.6 과 3.0.1 은 typed 형)
         regulation: dict = {}
         merged = regulate(merged, form=FORM_BY_SPEC[spec], report=regulation)
         stage("Placing regulation fields", coverage_text(regulation))
         merged = drop_tool_properties(merged)                     # 출력의 properties 는 aibom:* 뿐이다
 
+        # SPDX 변환: --format spdx 일 때만 한다. 값은 CycloneDX 로 다 만들고 마지막에 모양만 바꾼다
         out_doc = merged
-        if fmt == "spdx":                                         # 값은 CycloneDX 로 다 만들고 마지막에 모양만 바꾼다
+        if fmt == "spdx":
             out_doc = convert_spdx(merged, spec, facts=facts)
             graph = out_doc["@graph"]
             stage(f"Converting to {FORMAT_NAME[(fmt, spec)]}",
