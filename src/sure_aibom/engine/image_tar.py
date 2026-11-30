@@ -21,16 +21,11 @@ from pathlib import Path
 from ..utils.exceptions import ImageExtractionError
 from .common.host import host_arch
 
-ARCHIVE_SUFFIXES = (".tar", ".tar.gz", ".tgz")
 WHITEOUT = ".wh."
 OPAQUE = ".wh..wh..opq"
 INDEX_MEDIA_TYPES = {"application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json"}
 NAME_ANNOTATIONS = ("org.opencontainers.image.ref.name", "io.containerd.image.name")
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
-
-
-def is_archive(target: str) -> bool:
-    return target.lower().endswith(ARCHIVE_SUFFIXES)
 
 
 # ── .tar → 디렉터리 ───────────────────────────────────────────────────────────

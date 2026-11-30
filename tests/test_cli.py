@@ -8,7 +8,7 @@ import sure_aibom.engine.common.hub as hub
 import sure_aibom.service.scan_service as scan_service
 from sure_aibom import NAME, __version__
 from sure_aibom.cli import HELP, build_parser, main
-from sure_aibom.service.scan_service import groups
+from sure_aibom.utils.summary import groups
 
 README = Path(__file__).parents[1] / "README.md"
 

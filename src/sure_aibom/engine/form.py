@@ -35,7 +35,7 @@ properties 는 aibom:* 뿐이다.
 
 완성도: report 를 주면 컴포넌트마다 "채울 수 있는 규제 필드" 가운데 채운 수를 센다. 모델은 위 네 필드, 허브 데이터셋은
 위 일곱 필드, 로컬 데이터는 파일만 보고 알 수 있는 size·modality·statistics 셋이 분모다. v0.6 의 나머지 필드(sure-aibom 이
-아직 읽지 않는 것)는 세지 않는다.
+아직 읽지 않는 것)는 세지 않는다. coverage_text 가 그 report 를 단계 줄에 적을 글로 바꾼다.
 """
 from __future__ import annotations
 
@@ -118,6 +118,15 @@ def drop_tool_properties(doc: dict) -> dict:
         return removed and not node
     walk(doc)
     return doc
+
+
+def coverage_text(report: dict) -> str:
+    """단계 줄에 적을 완성도. regulate 가 채운 report 를 읽는다. "13 of 17 filled (models 8/8, datasets 5/9)" — 채울 수 있는
+    규제 필드 가운데 채운 수. 종류별 괄호는 분모가 있는 것만."""
+    if not report.get("total"):
+        return "nothing to fill"
+    parts = [f"{kind} {report[kind]['filled']}/{report[kind]['total']}" for kind in ("models", "datasets") if report[kind]["total"]]
+    return f"{report['filled']} of {report['total']} filled ({', '.join(parts)})"
 
 
 def _coverage_report(doc: dict, form: str) -> dict:

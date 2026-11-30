@@ -3,6 +3,7 @@
 service 가 engine/model.py 의 허브 모델 보강(Hub API) 다음에 부른다. cdxgen 이 낸 문서에 대고, 병합 앞에서 돈다.
 
     enrich_with_owasp_aibom_generator   허브 모델마다 도구를 돌리고, 그 출력의 규제 필드 원본을 모델 컴포넌트에 더한다
+    owasp_text                          그 결과를 단계 줄에 적을 글로 바꾼다
 
 가져오는 것은 규제 필드 원본뿐이다 (OWASP_SOURCES: modelCard.properties 의 하이퍼파라미터 묶음과 개별 키, contextLength,
 runtimeRequirement, safetensors_total_parameters). 나머지 출력은 버린다: 값이 없을 때 고정값(description
@@ -26,6 +27,7 @@ from pathlib import Path
 
 from ..utils.exceptions import RunnerError
 from ..utils.log import detail
+from ..utils.summary import count
 from .common import hub
 from .common.component import HYPERPARAMETER_BY_PROPERTY, HYPERPARAMETER_JSON, hub_model_id
 from .common.proc import load_json_file, run
@@ -71,6 +73,16 @@ def enrich_with_owasp_aibom_generator(merged: dict, workdir: Path, report: dict 
                                        else "no model component in the aibom-generator output")
     _add_tools(merged, used_tools)
     return merged
+
+
+def owasp_text(report: dict) -> str:
+    """단계 줄에 적을 OWASP 보강의 결과. enrich_with_owasp_aibom_generator 가 채운 report 를 읽는다.
+    "3 hub models" · "2 of 3 hub models (1 failed)" · "skipped: AIBOM_GENERATOR_DIR not set"."""
+    if report["skipped"]:
+        return f"skipped: {report['skipped']}"
+    if report["failed"]:
+        return f"{report['enriched']} of {count(report['models'], 'hub model')} ({len(report['failed'])} failed)"
+    return count(report["enriched"], "hub model")
 
 
 def _skip_reason() -> str | None:

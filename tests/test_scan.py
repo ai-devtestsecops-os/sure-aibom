@@ -307,7 +307,7 @@ def test_an_image_target_is_unpacked_and_the_unpacked_directory_is_scanned(tmp_p
     """이미지는 syft 만 그대로 읽고, cdxgen 은 이미지를 푼 디렉터리를 본다. 이름이면 먼저 받는다. 임시 디렉터리는 끝나면 지운다."""
     import sure_aibom.cli as cli
     seen: dict = {}
-    def mkdtemp(prefix):
+    def mkdtemp(suffix=None, prefix=None, dir=None):               # scan 의 tempfile.TemporaryDirectory 가 이 인자들로 부른다
         (tmp_path / "work").mkdir(exist_ok=True)
         return str(tmp_path / "work")
     monkeypatch.setattr(scan_service.tempfile, "mkdtemp", mkdtemp)
@@ -434,6 +434,27 @@ def test_one_failing_tool_still_writes_the_bom_but_exits_2(tmp_path, monkeypatch
     assert err[0].endswith("failed: syft exited with 1") and err[1:3] == ["[sure-aibom]   first detail", "[sure-aibom]   last detail"]
     assert err[-1] == "[sure-aibom] error: syft failed, so the BOM is incomplete"
     assert any(c["name"] == "m" for c in json.loads(out.read_text())["components"])             # 부분 BOM 은 남는다
+
+
+def test_when_both_tools_fail_nothing_is_written_and_the_scan_exits_2(tmp_path, monkeypatch, capsys):
+    """syft·cdxgen 이 둘 다 BOM 을 내지 못하면 뒤 단계를 돌리지 않고, 파일도 쓰지 않고, 2 로 끝낸다."""
+    import sure_aibom.cli as cli
+    from sure_aibom.utils.exceptions import RunnerError
+
+    def broken(name):
+        def run(target, workdir):
+            raise RunnerError(f"{name} exited with 1")
+        return run
+    monkeypatch.setattr(scan_service, "run_syft", broken("syft"))
+    monkeypatch.setattr(scan_service, "run_cdxgen", broken("cdxgen"))
+    monkeypatch.setattr(scan_service, "discover_services", lambda *a, **k: pytest.fail("BOM 이 없는데 뒤 단계를 돌렸다"))
+    out = tmp_path / "bom.json"
+    assert cli.main(["scan", str(FIXTURE), "-o", str(out)]) == 2
+    err = capsys.readouterr().err.splitlines()[1:]                                 # 첫 줄은 형식·입력 안내
+    assert [line.split(" .")[0] for line in err[:2]] == ["[sure-aibom] Generating S-BOM (syft)", "[sure-aibom] Generating M-BOM (cdxgen)"]
+    assert err[0].endswith("failed: syft exited with 1") and err[1].endswith("failed: cdxgen exited with 1")
+    assert err[2:] == ["[sure-aibom] error: neither syft nor cdxgen produced a BOM"]
+    assert not out.exists()
 
 
 def test_the_merge_runs_after_the_steps_that_fill_the_cdxgen_document(tmp_path, monkeypatch):

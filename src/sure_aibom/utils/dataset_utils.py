@@ -1,7 +1,7 @@
 """데이터셋 컴포넌트를 알아보는 함수와 상수. service 와 engine 이 같이 쓴다.
 
-    is_dataset         D-BOM 으로 세는 컴포넌트인가 (service 가 단계 줄과 요약 줄에서 셀 것을, engine/spdx.py 가 데이터셋 요소로 바꿀
-                       것을 고를 때 쓴다)
+    is_dataset         D-BOM 으로 세는 컴포넌트인가 (service 와 utils/summary.py 가 단계 줄과 요약 줄에서 셀 것을, engine/spdx.py 가
+                       데이터셋 요소로 바꿀 것을 고를 때 쓴다)
     hf_dataset_id_of   허브 데이터셋이면 그 id (engine/dataset.py 가 이미 있는 데이터셋 컴포넌트를 id 로 찾을 때 쓴다)
 
 상수는 CycloneDX 의 데이터 컴포넌트 type 값과, 허브 id · 허브 데이터셋 주소의 모양이다. engine/dataset.py 가 데이터셋 컴포넌트를 만들고

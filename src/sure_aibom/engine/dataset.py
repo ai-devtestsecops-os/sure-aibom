@@ -1,5 +1,8 @@
 """스캔 대상 안의 데이터셋을 찾아 type=data 컴포넌트로 만든다 (D-BOM). M-BOM 보강 뒤, 병합 앞에서 돈다.
 
+    discover_datasets   문서에 데이터셋 컴포넌트를 더한다
+    check_data_args     scan --data 값들의 입력 확인. scan 이 도구를 돌리기 전에 부른다
+
 출처 두 가지:
     1) Hugging Face 데이터셋 참조
        - cdxgen 이 로컬 모델 README 의 datasets: 로 만든 type=data 컴포넌트 (purl, data[].name "datasets/<id>", group "datasets",
@@ -14,7 +17,7 @@
          허브 모델인지는 common/component.py 의 hub_model_id 로 가른다 (로컬 모델 파일에서 찾은 모델은 뺀다).
        - scan --data hf://datasets/<id>[@<리비전>] 으로 직접 준 것 (huggingface_hub 의 HfFileSystem 표기). 코드에서 찾은 것과 같은 모양으로
          만든다. 리비전은 코드의 revision= 보다 우선한다. 저장소는 있는데 그 리비전이 없다고 허브가 답하면(404) scan 이 도구를 돌리기
-         전에 오류로 끝낸다 (missing_revisions). 저장소가 없는 것과 비공개인 것은 허브가 둘 다 401 로 답해 구분하지 않는다.
+         전에 오류로 끝낸다 (check_data_args). 저장소가 없는 것과 비공개인 것은 허브가 둘 다 401 로 답해 구분하지 않는다.
        리비전(--data 나 코드의 revision=)이 있으면 GET {HF_ENDPOINT}/api/datasets/<id>/revision/<리비전> 으로 묻고 version 은 응답의 전체
        커밋 해시이며, 조회가 안 되면 리비전을 그대로 둔다. datasets-server 는 최신 리비전만 보므로 최신이 아니면 /size·/statistics 를 묻지 않는다.
        네트워크가 닿으면 GET {HF_ENDPOINT}/api/datasets/<id> 로 채우고, 닿지 않으면 이름·purl 만 두고 한 번 알린다.
@@ -148,12 +151,12 @@ def discover_datasets(merged: dict, target: str, report: dict | None = None, dat
              model_infos: dict | None = None, hub_reachable: bool | None = None, facts: Facts | None = None) -> dict:
     """문서(cdxgen 이 내고 M-BOM 보강이 채운 것)에 데이터셋 컴포넌트를 더한다. 찾은 것이 없으면 문서는 바이트 단위로 그대로다. 허브 조회는 common/hub.py 로
     한다: hf_reachable, fetch_model_info, fetch_dataset_info, fetch_dataset_size, fetch_dataset_statistics.
-    data_paths 는 scan --data 값들로, 로컬 데이터 경로이거나 hf://datasets/<id>[@<리비전>] 꼴의 허브 데이터셋이다 (split_data_args).
+    data_paths 는 scan --data 값들로, 로컬 데이터 경로이거나 hf://datasets/<id>[@<리비전>] 꼴의 허브 데이터셋이다 (_split_data_args).
     model_infos 는 M-BOM 보강이 받아 둔 허브 모델 id → Hub API 응답이고, 주면 허브 모델 카드를 다시 묻지 않는다. hub_reachable 은
     M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다. report 를 주면 hub_unreachable(허브에 물을
     것이 있는데 닿지 않았는지), empty_data_paths(데이터 파일이 하나도 없던 경로), unresolved_hub_data(허브에 닿는데 조회가 안 된
     --data 허브 데이터셋)를 적는다. facts 를 주면 모델 카드 데이터셋의 역할(학습·평가)과 허브 응답의 lastModified 를 거기 적는다."""
-    local_paths, given = split_data_args(data_paths)              # given: --data 로 준 허브 데이터셋 id → 리비전 (안 주면 None)
+    local_paths, given = _split_data_args(data_paths)             # given: --data 로 준 허브 데이터셋 id → 리비전 (안 주면 None)
     components: list[dict] = merged.setdefault("components", [])
     by_hf_id: dict[str, dict] = {}
     for comp in components:
@@ -225,7 +228,21 @@ def discover_datasets(merged: dict, target: str, report: dict | None = None, dat
     return merged
 
 
-def split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | None]]:
+def check_data_args(values: Iterable[str]) -> list[str]:
+    """scan --data 값들을 도구를 돌리기 전에 본다. 문제가 있으면 오류 문구들, 없으면 빈 목록. 앞의 확인에서 걸리면 뒤는 보지 않는다.
+    hf:// 로 시작하는 값이 데이터셋 저장소 하나를 가리키는가 → 로컬 경로가 있는가 → 허브 데이터셋의 리비전이 허브에 있는가
+    (저장소는 있는데 그 리비전이 없다고 답한 것만 오류다)."""
+    try:
+        local, given = _split_data_args(values)                    # hf://datasets/<id> 는 경로가 아니라 허브 데이터셋이다
+    except ValueError as e:
+        return [str(e)]
+    missing = [d for d in local if not Path(d).expanduser().exists()]
+    if missing:
+        return [f"data path not found: {', '.join(missing)}"]
+    return [f"--data {ref}: revision not found on huggingface.co ({reason})" for ref, reason in _missing_revisions(given)]
+
+
+def _split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | None]]:
     """scan --data 값들을 로컬 데이터 경로와 허브 데이터셋으로 가른다. 허브 데이터셋은 hf://datasets/<id>[@<리비전>] 이고
     id → 리비전(안 주면 None)으로 돌려준다. 같은 id 를 같은 리비전으로 두 번 주면 한 번으로 친다.
     hf:// 로 시작하는데 데이터셋 저장소 하나를 가리키지 않거나, 같은 id 를 다른 리비전으로 주면 ValueError."""
@@ -250,9 +267,9 @@ def _hub_data_arg(hf_id: str, revision: str | None = None) -> str:
     return HF_DATA_ARG + hf_id + (f"@{revision}" if revision else "")
 
 
-def missing_revisions(given: dict[str, str | None]) -> list[tuple[str, str]]:
+def _missing_revisions(given: dict[str, str | None]) -> list[tuple[str, str]]:
     """--data 로 리비전을 준 허브 데이터셋 가운데, 저장소는 있는데 그 리비전이 없다고 허브가 답한(404) 것의 (--data 표기, 허브의 오류 문구).
-    scan 이 도구를 돌리기 전에 불러 입력 실수로 멈춘다. 허브에는 common/hub.py 로 묻는다. 저장소가 없거나 비공개라 401 이거나
+    check_data_args 가 불러 입력 실수로 멈춘다. 허브에는 common/hub.py 로 묻는다. 저장소가 없거나 비공개라 401 이거나
     허브에 닿지 않으면 판단하지 않는다 (스캔은 이름과 리비전을 남기고 경고한다)."""
     pinned = sorted((hf_id, revision) for hf_id, revision in given.items() if revision)
     if not pinned or not hub.hf_reachable():

@@ -1,6 +1,7 @@
 """sure-aibom 진입점. 인자를 등록하고 명령에 맞는 명령 핸들러로 넘긴다. 사용법은 README 또는 `sure-aibom --help`.
 
-명령 핸들러는 controller/ 에, 단계 순서는 service/ 에 명령마다 파일 하나씩 있다."""
+명령 핸들러는 controller/ 에, 단계 순서는 service/ 에 명령마다 파일 하나씩 있다. 파일마다 함수가 하나이고(cmd_scan, scan 등),
+핸들러는 service 의 그 함수를 한 번 부른다."""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +10,7 @@ import sys
 from . import NAME, __version__
 from .controller.scan_controller import cmd_scan
 from .controller.validate_controller import cmd_validate
+from .utils.exit_codes import EXIT_INVALID, EXIT_TOOL
 from .utils.formats import FORMATS, SPECS
 
 
@@ -68,7 +70,7 @@ Examples:
   sure-aibom validate bom.spdx.json --spec v0.6                           AI-BOM v0.6 (SPDX) 스키마로 검증
 
 Exit codes:
-  0  성공        2  실행 오류        3  스키마 불일치
+  0  성공        {EXIT_TOOL}  실행 오류        {EXIT_INVALID}  스키마 불일치
 """
 
 

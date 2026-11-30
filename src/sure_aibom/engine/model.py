@@ -2,6 +2,7 @@
 
     enrich_local_models 로컬 모델. 스캔 대상 안의 모델 파일에서 규제 필드 값을 읽는다
     enrich_hub_models   허브 모델. 코드가 부르는 Hugging Face 모델을 Hub API 응답으로 보강한다
+    hub_text            허브 모델 보강의 결과를 단계 줄에 적을 글로 바꾼다
 
 M-BOM 보강에는 OWASP aibom-generator 로 하는 것도 있다. 그것은 engine/owasp_aibom_generator.py 가 맡고, service 가 이 두 함수 다음에 부른다.
 
@@ -54,6 +55,7 @@ from typing import Iterable
 from ..utils.dataset_utils import HF_ID
 from ..utils.facts import Facts
 from ..utils.log import detail
+from ..utils.summary import count
 from .common import hub
 from .common.component import INTERNAL_MODEL_PREFIX, MODEL_TYPE, hub_model_id
 from .common.files import find_file, is_inside, relative_path
@@ -447,6 +449,16 @@ def enrich_hub_models(merged: dict, report: dict | None = None, model_infos: dic
                 report["hub_missing"].append(hf_id)
                 detail(f"[enrich] {hf_id}: no Hub API model info, fields left as cdxgen wrote them")
     return merged
+
+
+def hub_text(report: dict) -> str:
+    """단계 줄에 적을 허브 모델 보강의 결과. enrich_hub_models 가 채운 report 를 읽는다.
+    "3 hub models" · "2 of 3 hub models (1 without hub info)" · "skipped: huggingface.co unreachable"."""
+    if report["hub_skipped"]:
+        return f"skipped: {report['hub_skipped']}"
+    if report["hub_missing"]:
+        return f"{report['hub']} of {count(report['models'], 'hub model')} ({len(report['hub_missing'])} without hub info)"
+    return count(report["hub"], "hub model")
 
 
 # ── Hub API 응답 → 필드 ────────────────────────────────────────────────────────
