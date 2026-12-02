@@ -35,17 +35,17 @@ def detect_format(doc: dict) -> str | None:
     return None
 
 
-def _schema_for(fmt: str, spec: str) -> Path | None:
-    """형식과 spec 에 맞는 스키마 파일. 파일 이름은 utils/formats.py 의 표에서 읽는다. spec 이 그 형식의 것이 아니면 None."""
-    row = SPEC_BY_FORMAT.get(fmt, {}).get(spec)
-    return SCHEMA_DIR / row.schema if row else None
-
-
 def validate_doc(doc: dict, fmt: str, spec: str) -> bool:
     """형식에 맞는 검사기로 넘긴다. spec 이 그 형식의 것이 아니면 ValueError."""
     if _schema_for(fmt, spec) is None:
         raise ValueError(f"{spec} 은 {fmt} 의 스키마가 아니다")
     return (_validate_cdx if fmt == "cyclonedx" else _validate_spdx)(doc, spec)
+
+
+def _schema_for(fmt: str, spec: str) -> Path | None:
+    """형식과 spec 에 맞는 스키마 파일. 파일 이름은 utils/formats.py 의 표에서 읽는다. spec 이 그 형식의 것이 아니면 None."""
+    row = SPEC_BY_FORMAT.get(fmt, {}).get(spec)
+    return SCHEMA_DIR / row.schema if row else None
 
 
 def _validate_cdx(doc: dict, spec: str) -> bool:
