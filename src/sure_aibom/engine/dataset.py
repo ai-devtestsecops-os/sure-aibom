@@ -158,7 +158,7 @@ def discover_datasets(doc: dict, target: str, report: dict | None = None, data_p
     M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다. report 를 주면 datasets(문서의 데이터셋 수), hub_unreachable(허브에 물을
     것이 있는데 닿지 않았는지), empty_data_paths(데이터 파일이 하나도 없던 경로), unresolved_hub_data(허브에 닿는데 조회가 안 된
     --data 허브 데이터셋)를 적는다. facts 를 주면 모델 카드 데이터셋의 역할(학습·평가)과 허브 응답의 lastModified 를 거기 적는다."""
-    local_paths, hub_data = _split_data_args(data_paths)          # hub_data: --data 로 준 허브 데이터셋 id → 리비전 (안 주면 None)
+    local_paths, hub_data = _split_data_args(data_paths)          # hub_data: --data 로 준 허브 데이터셋 {id: 리비전} (안 주면 None)
     components: list[dict] = doc.setdefault("components", [])
     by_hf_id: dict[str, dict] = {}
     for comp in components:
@@ -242,31 +242,36 @@ def check_data_args(values: Iterable[str]) -> list[str]:
     """scan --data 값들을 도구를 돌리기 전에 본다. 문제가 있으면 오류 문구들, 없으면 빈 목록. 앞의 확인에서 걸리면 뒤는 보지 않는다.
     hf:// 로 시작하는 값이 데이터셋 저장소 하나를 가리키는가 → 로컬 경로가 있는가 → 허브 데이터셋의 리비전이 허브에 있는가
     (저장소는 있는데 그 리비전이 없다고 답한 것만 오류다)."""
+    # ① hf:// 값의 꼴을 보며 로컬 경로와 허브 데이터셋으로 나눈다. 꼴이 틀리면 그 오류 하나로 끝낸다
     try:
-        local, hub_data = _split_data_args(values)                 # hf://datasets/<id> 는 경로가 아니라 허브 데이터셋이다
+        local, hub_data = _split_data_args(values)
     except ValueError as e:
         return [str(e)]
+    # ② 로컬 경로가 디스크에 있는가. 없는 것이 있으면 모아서 오류 하나로 끝낸다 (허브는 묻지 않는다)
     missing = [d for d in local if not Path(d).expanduser().exists()]
     if missing:
         return [f"data path not found: {', '.join(missing)}"]
+    # ③ 리비전을 준 허브 데이터셋의 그 리비전이 허브에 있는가. 없다고 답한 것마다 오류 하나
     return [f"--data {ref}: revision not found on huggingface.co ({reason})" for ref, reason in _missing_revisions(hub_data)]
 
 
 def _split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | None]]:
-    """scan --data 값들을 로컬 데이터 경로와 허브 데이터셋으로 가른다. 허브 데이터셋은 hf://datasets/<id>[@<리비전>] 이고
-    id → 리비전(안 주면 None)으로 돌려준다. 같은 id 를 같은 리비전으로 두 번 주면 한 번으로 친다.
+    """scan --data 값들을 로컬 데이터 경로와 허브 데이터셋으로 가른다. 허브 데이터셋은 hf://datasets/<id>[@<리비전>] 이다.
+    돌려주는 것: (로컬 경로 목록, 허브 데이터셋 {id: 리비전}). 리비전을 안 주면 None 이다.
+    같은 id 를 같은 리비전으로 두 번 주면 한 번으로 친다.
     hf:// 로 시작하는데 데이터셋 저장소 하나를 가리키지 않거나, 같은 id 를 다른 리비전으로 주면 ValueError."""
-    local: list[str] = []                          # 로컬 데이터 경로
-    hub_data: dict[str, str | None] = {}           # 허브 데이터셋 id → 리비전 (안 주면 None)
+    local: list[str] = []                                         # 로컬 데이터 경로
+    hub_data: dict[str, str | None] = {}                          # 허브 데이터셋 {id: 리비전}
     for value in values:
-        if not value.startswith("hf://"):
+        if not value.startswith("hf://"):                         # hf:// 로 시작하지 않으면 로컬 경로다
             local.append(value)
             continue
-        hf_id, at, revision = value.removeprefix(HF_DATA_ARG).partition("@")
+        hf_id, at, revision = value.removeprefix(HF_DATA_ARG).partition("@")     # hf://datasets/ 를 떼고 @ 앞뒤로 id 와 리비전을 가른다
         hf_id = hf_id.rstrip("/")
+        # 꼴 확인: hf://datasets/ 로 시작하는가, id 꼴이 맞는가 (owner/name 또는 name), @ 뒤 리비전 꼴이 맞는가
         if not value.startswith(HF_DATA_ARG) or not HF_ID.match(hf_id) or (at and not _HF_REVISION.match(revision)):
             raise ValueError(f"--data {value}: not a Hugging Face dataset, use hf://datasets/<owner>/<name>[@<revision>]")
-        if hf_id in hub_data and hub_data[hf_id] != (revision or None):
+        if hf_id in hub_data and hub_data[hf_id] != (revision or None):   # 같은 id 를 다른 리비전으로 또 줬다
             raise ValueError(f"--data {hf_id}: given with two revisions ({hub_data[hf_id] or 'latest'}, {revision or 'latest'})")
         hub_data[hf_id] = revision or None
     return local, hub_data
@@ -281,13 +286,13 @@ def _missing_revisions(hub_data: dict[str, str | None]) -> list[tuple[str, str]]
     """--data 로 리비전을 준 허브 데이터셋 가운데, 저장소는 있는데 그 리비전이 없다고 허브가 답한(404) 것의 (--data 표기, 허브의 오류 문구).
     check_data_args 가 불러 입력 실수로 멈춘다. 허브에는 common/hub.py 로 묻는다. 저장소가 없거나 비공개라 401 이거나
     허브에 닿지 않으면 판단하지 않는다 (스캔은 이름과 리비전을 남기고 경고한다)."""
-    pinned = sorted((hf_id, revision) for hf_id, revision in hub_data.items() if revision)
-    if not pinned or not hub.hf_reachable():
+    pinned = sorted((hf_id, revision) for hf_id, revision in hub_data.items() if revision)   # 리비전을 준 것만 본다
+    if not pinned or not hub.hf_reachable():                      # 볼 것이 없거나 허브에 닿지 않으면 판단하지 않는다
         return []
     out: list[tuple[str, str]] = []
     for hf_id, revision in pinned:
-        error = hub.fetch_revision_error(hf_id, revision)
-        if error and error[0] == 404:
+        error = hub.fetch_revision_error(hf_id, revision)         # 허브에 그 리비전을 묻는다. HTTP 오류면 (상태 번호, 오류 문구), 아니면 None
+        if error and error[0] == 404:                             # 404 만 리비전이 없는 것으로 친다 (401·그 밖의 오류는 넘어간다)
             out.append((_hub_data_arg(hf_id, revision), error[1]))
     return out
 
