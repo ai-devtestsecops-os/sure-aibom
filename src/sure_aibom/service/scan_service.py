@@ -72,7 +72,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
             failed.append("syft")
 
         # 이미지 받기·풀기: 대상이 디렉터리가 아닐 때만 한다. 이미지는 syft 만 그대로 읽고, M-BOM·D-BOM 단계는 이미지를 푼 디렉터리에 대해 돌린다 (engine/image_tar.py 참고)
-        scan_dir: str | None = target                             # cdxgen·AI 서비스·D-BOM 이 볼 디렉터리. 이미지를 못 풀면 None
+        scan_dir: str | None = target                             # cdxgen·AI 서비스·D-BOM 이 볼 디렉터리. 디렉터리면 그 경로, 이미지면 푼 폴더, 못 풀면 None
         image_name: str | None = None                             # tar 에 적힌 이미지 이름 (예: aiapp:demo). 루트 컴포넌트 이름이 된다
         if not Path(target).is_dir():
             scan_dir = None                                       # 이미지는 풀어야 볼 디렉터리가 생긴다
