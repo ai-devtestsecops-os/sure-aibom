@@ -17,7 +17,7 @@ import sure_aibom.engine.dataset as ds
 from sure_aibom.engine.owasp_aibom_generator import _skip_reason
 from sure_aibom.engine.common.component import INTERNAL_PREFIX
 from sure_aibom.engine.common.licenses import card_licenses, license_entry
-from sure_aibom.engine.dataset import _missing_revisions, check_data_args, discover_datasets
+from sure_aibom.engine.dataset import _missing_revisions, check_data_args, dataset_text, discover_datasets
 from sure_aibom.engine.merge import merge
 from sure_aibom.engine.form import regulate
 from sure_aibom.engine.validation import _validate_cdx
@@ -519,6 +519,7 @@ def test_data_paths_are_deduplicated_and_names_do_not_collide(tmp_path, online):
     assert [d["name"] for d in found["data:local/data@"]["data"]] == ["data/x.csv"]
     assert [d["name"] for d in found["data:local/data-2@"]["data"]] == ["data/y.csv"]
     assert report["empty_data_paths"] == [str(tmp_path / "a/data/x.csv"), str(tmp_path / "empty"), str(tmp_path / "missing")]
+    assert report["datasets"] == 2 and dataset_text(report) == "2 datasets"                 # 단계 줄에 적히는 글
 
 
 def test_nested_files_keep_their_path_and_statistics_prefix(tmp_path, online):
@@ -793,6 +794,7 @@ def test_offline_reads_no_model_card_and_says_so_once(tmp_path, monkeypatch, log
     before = json.dumps(doc)
     out = discover_datasets(doc, str(tmp_path), report=report)
     assert json.dumps(out) == before and report["hub_unreachable"] is True and checks == [True]
+    assert dataset_text(report) == "1 dataset (huggingface.co unreachable, hub details skipped)"   # 단계 줄에 적히는 글
     assert logs == ["[dataset] huggingface.co unreachable: 1 dataset keeps name and purl only, 1 hub model card not read"]
 
 

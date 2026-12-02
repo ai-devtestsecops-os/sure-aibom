@@ -1,6 +1,7 @@
 """스캔 대상 안의 데이터셋을 찾아 type=data 컴포넌트로 만든다 (D-BOM). M-BOM 보강 뒤, 병합 앞에서 돈다.
 
     discover_datasets   문서에 데이터셋 컴포넌트를 더한다
+    dataset_text        D-BOM 의 결과를 단계 줄에 적을 글로 바꾼다
     check_data_args     scan --data 값들의 입력 확인. scan 이 도구를 돌리기 전에 부른다
 
 출처 두 가지:
@@ -74,8 +75,9 @@ from typing import Iterable
 
 import yaml
 
+from ..utils.counts import plural
 from ..utils.dataset_utils import (DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DATASET_PURL_PREFIX, HF_DATASET_URL, HF_ID,
-                                   hf_dataset_id_of)
+                                   hf_dataset_id_of, is_dataset)
 from ..utils.facts import Facts
 from ..utils.log import detail
 from .common import hub
@@ -153,7 +155,7 @@ def discover_datasets(merged: dict, target: str, report: dict | None = None, dat
     한다: hf_reachable, fetch_model_info, fetch_dataset_info, fetch_dataset_size, fetch_dataset_statistics.
     data_paths 는 scan --data 값들로, 로컬 데이터 경로이거나 hf://datasets/<id>[@<리비전>] 꼴의 허브 데이터셋이다 (_split_data_args).
     model_infos 는 M-BOM 보강이 받아 둔 허브 모델 id → Hub API 응답이고, 주면 허브 모델 카드를 다시 묻지 않는다. hub_reachable 은
-    M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다. report 를 주면 hub_unreachable(허브에 물을
+    M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다. report 를 주면 datasets(문서의 데이터셋 수), hub_unreachable(허브에 물을
     것이 있는데 닿지 않았는지), empty_data_paths(데이터 파일이 하나도 없던 경로), unresolved_hub_data(허브에 닿는데 조회가 안 된
     --data 허브 데이터셋)를 적는다. facts 를 주면 모델 카드 데이터셋의 역할(학습·평가)과 허브 응답의 lastModified 를 거기 적는다."""
     local_paths, given = _split_data_args(data_paths)             # given: --data 로 준 허브 데이터셋 id → 리비전 (안 주면 None)
@@ -222,10 +224,18 @@ def discover_datasets(merged: dict, target: str, report: dict | None = None, dat
             if not by_hf_id[hf_id].get("version"):
                 by_hf_id[hf_id]["version"] = revision
     if report is not None:
+        report["datasets"] = sum(1 for c in merged.get("components") or [] if is_dataset(c))
         report["hub_unreachable"] = not reachable
         report["empty_data_paths"] = empty
         report["unresolved_hub_data"] = [_hub_data_arg(hf_id, given[hf_id]) for hf_id in unresolved]
     return merged
+
+
+def dataset_text(report: dict) -> str:
+    """단계 줄에 적을 D-BOM 의 결과. discover_datasets 가 채운 report 를 읽는다.
+    "4 datasets" · "4 datasets (huggingface.co unreachable, hub details skipped)"."""
+    text = plural(report["datasets"], "dataset")
+    return text + (" (huggingface.co unreachable, hub details skipped)" if report["hub_unreachable"] else "")
 
 
 def check_data_args(values: Iterable[str]) -> list[str]:
