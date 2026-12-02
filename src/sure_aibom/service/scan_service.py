@@ -72,12 +72,13 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
             failed.append("syft")
 
         # 이미지 받기·풀기: 대상이 디렉터리가 아닐 때만 한다. 이미지는 syft 만 그대로 읽고, M-BOM·D-BOM 단계는 이미지를 푼 디렉터리에 대해 돌린다 (engine/image_tar.py 참고)
-        scan_dir: str | None = target
-        image_name: str | None = None
+        scan_dir: str | None = target                             # cdxgen·AI 서비스·D-BOM 이 볼 디렉터리. 이미지를 못 풀면 None
+        image_name: str | None = None                             # tar 에 적힌 이미지 이름 (예: aiapp:demo). 루트 컴포넌트 이름이 된다
         if not Path(target).is_dir():
-            scan_dir = None
-            tar: Path | None = Path(target)
+            scan_dir = None                                       # 이미지는 풀어야 볼 디렉터리가 생긴다
+            tar: Path | None = Path(target)                       # .tar 로 줬으면 그 파일을 바로 푼다
             if not is_archive(target):
+                # 이미지 이름으로 줬으면 docker·podman·crane 중 있는 도구로 받아 tar 로 만든다
                 try:
                     tar, tool = pull_image(target, workdir)
                     stage(f"Pulling image ({tool})", "done")
@@ -87,9 +88,9 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
                     tar = None
             if tar is not None:
                 try:
-                    layers, image_name = extract_image(tar, workdir / "rootfs")
+                    layers, image_name = extract_image(tar, workdir / "rootfs")   # 레이어를 rootfs 에 차례로 푼다
                     stage("Unpacking image", plural(layers, "layer"))
-                    scan_dir = str(workdir / "rootfs")
+                    scan_dir = str(workdir / "rootfs")            # 이후 단계는 푼 폴더를 본다
                 except ImageExtractionError as e:
                     stage_failed("Unpacking image", e)
                     failed.append("unpacking image")
