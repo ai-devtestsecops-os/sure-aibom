@@ -21,9 +21,9 @@ import re
 from pathlib import Path
 
 from ..utils.exceptions import RunnerError
+from .common.component import CDX_SPEC_VERSION
 from .common.proc import load_json_file, run
 
-SPEC_VERSION = "1.7"
 ENV = {"SYFT_COMPLIANCE_MISSING_VERSION": "keep"}
 
 _LOCATION = re.compile(r"^syft:location:(\d+):path$")
@@ -42,7 +42,7 @@ def run_syft(target: str, workdir: Path) -> dict:
         "syft",
         target,
         "--select-catalogers", "-ai",
-        "-o", f"cyclonedx-json@{SPEC_VERSION}={out}",
+        "-o", f"cyclonedx-json@{CDX_SPEC_VERSION}={out}",
         "-q",
     ]
     proc = run(cmd, env=ENV)

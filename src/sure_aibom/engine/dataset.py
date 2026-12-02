@@ -74,7 +74,8 @@ from typing import Iterable
 
 import yaml
 
-from ..utils.dataset_utils import DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DATASET_URL, HF_ID, hf_dataset_id_of
+from ..utils.dataset_utils import (DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DATASET_PURL_PREFIX, HF_DATASET_URL, HF_ID,
+                                   hf_dataset_id_of)
 from ..utils.facts import Facts
 from ..utils.log import detail
 from .common import hub
@@ -83,7 +84,6 @@ from .common.files import SKIP_DIRS, find_file, is_inside, notebook_code, relati
 from .common.licenses import card_licenses
 
 
-HF_DATASETS_PURL = "pkg:huggingface/datasets/"
 HF_DATA_ARG = "hf://datasets/"                   # scan --data 로 허브 데이터셋을 주는 표기. huggingface_hub 의 HfFileSystem 경로와 같다
 _HF_REVISION = re.compile(r"^[^\s@]+$")          # 브랜치·태그·커밋 해시. 짧은 해시도 허브가 전체 해시로 풀어 준다
 
@@ -290,7 +290,7 @@ def _new_hf_component(hf_id: str) -> dict:
     if group:
         comp["group"] = group
     comp["name"] = name
-    comp["bom-ref"] = comp["purl"] = HF_DATASETS_PURL + hf_id
+    comp["bom-ref"] = comp["purl"] = HF_DATASET_PURL_PREFIX + hf_id
     comp["data"] = [{"type": "dataset", "name": hf_id, "contents": {"url": _hub_url(hf_id)}}]
     return comp
 
@@ -1273,7 +1273,7 @@ def _rename(merged: dict, comp: dict, old_id: str, new_id: str, facts: Facts | N
     else:
         comp.pop("group", None)
     comp["name"] = name
-    comp["bom-ref"] = comp["purl"] = HF_DATASETS_PURL + new_id
+    comp["bom-ref"] = comp["purl"] = HF_DATASET_PURL_PREFIX + new_id
     old_ids = {old_id, f"datasets/{old_id}", new_id}
     for d in comp.get("data") or []:
         if d.get("name") in old_ids:

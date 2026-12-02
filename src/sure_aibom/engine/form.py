@@ -43,7 +43,7 @@ import json
 import re
 from typing import Iterable
 
-from ..utils.dataset_utils import DATA_TYPE
+from ..utils.dataset_utils import DATA_TYPE, HF_DATASET_PURL_PREFIX
 from ..utils.log import detail
 from .common.component import (HYPERPARAMETER_BY_PROPERTY, HYPERPARAMETER_JSON, INTERNAL_MODEL_PREFIX, INTERNAL_PREFIX,
                                LOCAL_DATASET_REF_PREFIX, MODEL_TYPE)
@@ -69,7 +69,6 @@ _NON_NEGATIVE_INT = re.compile(r"^\+?\d+$")
 MODEL_FIELDS = ("hyperparameters", "parameterCount", "inputs maxSize", "technicalRequirements")
 DATASET_FIELDS = ("size", "modality", "availability", "provenance", "intendedUse", "collectionProcess", "statistics")
 LOCAL_DATASET_FIELDS = ("size", "modality", "statistics")        # 나머지는 파일만 보고 알 수 없다
-HF_DATASETS_PURL = "pkg:huggingface/datasets/"
 
 
 # ── 진입점 ──────────────────────────────────────────────────────────────────
@@ -170,7 +169,7 @@ def _coverage(comp: dict, form: str) -> tuple[list[str], list[str]] | None:
 def _is_dataset(comp: dict) -> bool:
     """type=data 중 데이터셋 — data[] 에 dataset 항목이 있거나 허브 데이터셋 purl 이 있다 (cdxgen 의 apt 저장소 설정은 아니다)."""
     return any(isinstance(d, dict) and d.get("type") == "dataset" for d in comp.get("data") or []) \
-        or str(comp.get("purl") or "").startswith(HF_DATASETS_PURL)
+        or str(comp.get("purl") or "").startswith(HF_DATASET_PURL_PREFIX)
 
 
 def _walk(components: Iterable[dict]):

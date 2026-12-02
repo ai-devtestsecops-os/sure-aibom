@@ -6,7 +6,7 @@ import json
 
 from ..service import validate_service
 from ..utils.exit_codes import EXIT_INVALID, EXIT_TOOL
-from ..utils.formats import FORMAT_NAME, SPEC_BY_FORMAT
+from ..utils.formats import SPEC_BY_FORMAT
 from ..utils.log import log
 
 
@@ -34,7 +34,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return EXIT_TOOL
 
     # 결과 로그: 스키마에 맞았는지 한 줄을 찍는다. 어긋난 곳은 engine/validation.py 가 이미 찍었고, 어긋났으면 종료 코드 3 으로 끝낸다
-    name = f"{FORMAT_NAME[(result.fmt, result.spec)]} schema"
+    name = f"{SPEC_BY_FORMAT[result.fmt][result.spec].name} schema"
     if not result.valid:
         log(f"[sure-aibom] Invalid against the {name} (--spec {result.spec}): {args.bom}")
         return EXIT_INVALID

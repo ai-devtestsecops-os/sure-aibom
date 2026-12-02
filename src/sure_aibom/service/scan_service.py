@@ -33,7 +33,7 @@ from ..engine.target import check_target, is_archive, scan_root
 from ..utils.dataset_utils import is_dataset
 from ..utils.exceptions import ImageExtractionError, RunnerError
 from ..utils.facts import Facts
-from ..utils.formats import FORM_BY_SPEC, FORMAT_NAME
+from ..utils.formats import SPEC_BY_FORMAT
 from ..utils.log import log, stage, stage_failed
 from ..utils.summary import count, groups
 
@@ -57,7 +57,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
     errors = check_target(target) or check_data_args(data)
     if errors:
         return ScanResult(errors=errors)
-    log(f"[sure-aibom] Generating {FORMAT_NAME[(fmt, spec)]} for {target}" + (f", data from {', '.join(data)}" if data else ""))
+    log(f"[sure-aibom] Generating {SPEC_BY_FORMAT[fmt][spec].name} for {target}" + (f", data from {', '.join(data)}" if data else ""))
 
     docs: list[dict] = []
     failed: list[str] = []
@@ -150,7 +150,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
 
         # 규제 필드: 앞 단계들이 모아 둔 값을 aibom-v0.6 필드로 옮긴다. 형태는 spec 이 정한다 (1.7 은 properties 형, v0.6 과 3.0.1 은 typed 형)
         regulation: dict = {}
-        merged = regulate(merged, form=FORM_BY_SPEC[spec], report=regulation)
+        merged = regulate(merged, form=SPEC_BY_FORMAT[fmt][spec].form, report=regulation)
         stage("Placing regulation fields", coverage_text(regulation))
         merged = drop_tool_properties(merged)                     # 출력의 properties 는 aibom:* 뿐이다
 
@@ -159,7 +159,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
         if fmt == "spdx":
             out_doc = convert_spdx(merged, spec, facts=facts)
             graph = out_doc["@graph"]
-            stage(f"Converting to {FORMAT_NAME[(fmt, spec)]}",
+            stage(f"Converting to {SPEC_BY_FORMAT[fmt][spec].name}",
                   f"{count(sum(1 for e in graph if e['type'] not in ('CreationInfo', 'Relationship')), 'element')}, "
                   f"{count(sum(1 for e in graph if e['type'] == 'Relationship'), 'relationship')}")
         return ScanResult(doc=out_doc, bom=merged, failed=failed)

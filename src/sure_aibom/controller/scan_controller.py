@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..service import scan_service
 from ..utils.exit_codes import EXIT_TOOL
-from ..utils.formats import SPEC_BY_FORMAT
+from ..utils.formats import SPEC_BY_FORMAT, default_spec
 from ..utils.log import log, set_verbose
 from ..utils.summary import count, groups
 
@@ -17,7 +17,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
     """옵션 조합을 확인하고, service 에 스캔을 맡긴 뒤, 받은 BOM 을 쓰고 요약 한 줄을 찍는다. 입력 확인과 단계 줄은 service 가 맡는다.
     syft·cdxgen 중 하나라도 실패하면 만든 만큼은 쓰되 종료 코드 2 로 끝낸다 (CI 가 모자란 BOM 을 성공으로 넘기지 않게)."""
     # 옵션 확인: 명령줄만 보면 아는 것(--format 과 --spec 의 조합)은 여기서 본다. 맞지 않으면 service 를 부르지 않고 끝낸다
-    spec = args.spec or SPEC_BY_FORMAT[args.format][0]
+    spec = args.spec or default_spec(args.format)
     if spec not in SPEC_BY_FORMAT[args.format]:
         log(f"[sure-aibom] error: --spec {spec} is not a {args.format} spec (use {' or '.join(SPEC_BY_FORMAT[args.format])})")
         return EXIT_TOOL

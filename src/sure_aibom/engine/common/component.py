@@ -5,8 +5,8 @@
     hub_model_id       허브 모델이면 그 id (model.py 가 보강할 모델을, dataset.py 가 모델 카드를 읽을 모델을, ai_service.py 가 서비스에서
                        떼어 낼 모델을 고를 때 쓴다)
 
-상수는 CycloneDX 의 component.type 값, 허브 모델 purl 과 로컬 모델 파일의 모양, 로컬 데이터셋 bom-ref 의 앞머리, 수집 단계와 form.py 가
-주고받는 프로퍼티 이름이다.
+상수는 CycloneDX 문서의 버전과 component.type 값, 허브 모델 purl 과 로컬 모델 파일의 모양, 로컬 데이터셋 bom-ref 의 앞머리,
+수집 단계와 form.py 가 주고받는 프로퍼티 이름이다.
 데이터셋 컴포넌트를 알아보는 함수와 상수는 service 도 써서 utils/dataset_utils.py 에 있다.
 
 허브 모델: purl 이 pkg:huggingface/<ns>/<name> 인 모델 컴포넌트 가운데 로컬 모델 파일(README.md, config.json, adapter_config.json,
@@ -21,6 +21,9 @@ from __future__ import annotations
 import re
 from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit
+
+# ── CycloneDX 문서의 버전 ────────────────────────────────────────────────────
+CDX_SPEC_VERSION = "1.7"                  # syft.py · cdxgen.py 가 이 버전으로 내게 하고, merge.py 가 합친 문서의 specVersion 에 적는다
 
 # ── component.type 값 ────────────────────────────────────────────────────────
 MODEL_TYPE = "machine-learning-model"

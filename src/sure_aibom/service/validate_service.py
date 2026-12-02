@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..engine.validation import detect_format, schema_for, validate_doc
-from ..utils.formats import SPEC_BY_FORMAT
+from ..engine.validation import detect_format, validate_doc
+from ..utils.formats import SPEC_BY_FORMAT, default_spec
 
 
 @dataclass
@@ -27,8 +27,8 @@ def validate(doc: dict, spec: str | None) -> Validation:
         return Validation(None, spec, None)
 
     # spec 고르기: 주지 않았으면 그 형식의 기본 spec 을 쓴다. 준 spec 이 그 형식의 것이 아니면 맞는 스키마가 없어 검증하지 않고 끝낸다 (valid=None)
-    spec = spec or SPEC_BY_FORMAT[fmt][0]
-    if schema_for(fmt, spec) is None:
+    spec = spec or default_spec(fmt)
+    if spec not in SPEC_BY_FORMAT[fmt]:
         return Validation(fmt, spec, None)
 
     # 스키마 검증: 어긋난 곳은 engine/validation.py 가 찍고, 여기서는 맞았는지만 돌려준다
