@@ -1011,13 +1011,13 @@ def test_image_target_only_enriches_existing_components(online):
 OLD_IMDB_SHA = "94a9845cc862de210d27b3556c1cb6fe94d7a0f2"            # stanfordnlp/imdb 의 예전 커밋 (실제 허브: 2022-11-18)
 
 
-@pytest.mark.parametrize("values, local, given", [
+@pytest.mark.parametrize("values, local, hub_data", [
     (["data", "hf://datasets/stanfordnlp/imdb"], ["data"], {IMDB: None}),
     (["hf://datasets/stanfordnlp/imdb@e6281661", "hf://datasets/stanfordnlp/imdb@e6281661"], [], {IMDB: "e6281661"}),   # 같은 것 두 번은 한 번
     (["hf://datasets/imdb@refs/pr/1", "hf://datasets/acme/eval-set/"], [], {"imdb": "refs/pr/1", "acme/eval-set": None}),  # 이름만 있는 id, 끝 슬래시
 ])
-def test_split_data_args_separates_local_paths_and_hub_datasets(values, local, given):
-    assert ds._split_data_args(values) == (local, given)
+def test_split_data_args_separates_local_paths_and_hub_datasets(values, local, hub_data):
+    assert ds._split_data_args(values) == (local, hub_data)
 
 
 @pytest.mark.parametrize("value", ["hf://datasets/", "hf://datasets/a/b/train.csv", "hf://datasets/a/b@", "hf://datasets/a/b@v 1",

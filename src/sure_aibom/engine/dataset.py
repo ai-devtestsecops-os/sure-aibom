@@ -158,7 +158,7 @@ def discover_datasets(doc: dict, target: str, report: dict | None = None, data_p
     M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다. report 를 주면 datasets(문서의 데이터셋 수), hub_unreachable(허브에 물을
     것이 있는데 닿지 않았는지), empty_data_paths(데이터 파일이 하나도 없던 경로), unresolved_hub_data(허브에 닿는데 조회가 안 된
     --data 허브 데이터셋)를 적는다. facts 를 주면 모델 카드 데이터셋의 역할(학습·평가)과 허브 응답의 lastModified 를 거기 적는다."""
-    local_paths, given = _split_data_args(data_paths)             # given: --data 로 준 허브 데이터셋 id → 리비전 (안 주면 None)
+    local_paths, hub_data = _split_data_args(data_paths)          # hub_data: --data 로 준 허브 데이터셋 id → 리비전 (안 주면 None)
     components: list[dict] = doc.setdefault("components", [])
     by_hf_id: dict[str, dict] = {}
     for comp in components:
@@ -169,7 +169,7 @@ def discover_datasets(doc: dict, target: str, report: dict | None = None, data_p
     root = Path(target)
     code_calls = _scan_sources(root) if root.is_dir() else {}           # id → [(그것을 부른 소스 파일, revision= 값)]
     revisions = _code_revisions(code_calls)                              # 물을 리비전. --data 로 준 것이 코드의 것보다 우선한다
-    for hf_id, revision in given.items():
+    for hf_id, revision in hub_data.items():
         if revision:
             if revisions.get(hf_id, revision) != revision:
                 detail(f"[dataset] {hf_id}: --data revision {revision} used over {revisions[hf_id]} in code")
@@ -177,15 +177,15 @@ def discover_datasets(doc: dict, target: str, report: dict | None = None, data_p
 
     # --data 로 준 것도 코드에서 찾은 것과 같은 모양으로 만들고 루트가 dependsOn 한다. evidence 에는 코드에서 찾은 위치만 적는다
     new_refs: list[str] = []
-    for hf_id in sorted(set(code_calls) | set(given)):
+    for hf_id in sorted(set(code_calls) | set(hub_data)):
         comp = by_hf_id.get(hf_id)
         if comp is None:
             comp = _new_hf_component(hf_id)
             components.append(comp)
             by_hf_id[hf_id] = comp
             new_refs.append(comp["bom-ref"])
-        if hf_id in given:
-            detail(f"[dataset] {hf_id}: given with --data" + (f" at revision {given[hf_id]}" if given[hf_id] else ""))
+        if hf_id in hub_data:
+            detail(f"[dataset] {hf_id}: given with --data" + (f" at revision {hub_data[hf_id]}" if hub_data[hf_id] else ""))
         if hf_id in code_calls:
             occurrences = comp.setdefault("evidence", {}).setdefault("occurrences", [])
             known = {o.get("location") for o in occurrences}
@@ -218,7 +218,7 @@ def discover_datasets(doc: dict, target: str, report: dict | None = None, data_p
         _link_from_root(doc, new_refs)
     unresolved: list[str] = []
     if reachable and by_hf_id:
-        unresolved = _fill_from_hub(doc, by_hf_id, facts, revisions, given)
+        unresolved = _fill_from_hub(doc, by_hf_id, facts, revisions, hub_data)
     elif not reachable:
         for hf_id, revision in revisions.items():                # 허브에 못 물어도 리비전은 남긴다
             if not by_hf_id[hf_id].get("version"):
@@ -227,7 +227,7 @@ def discover_datasets(doc: dict, target: str, report: dict | None = None, data_p
         report["datasets"] = sum(1 for c in doc.get("components") or [] if is_dataset(c))
         report["hub_unreachable"] = not reachable
         report["empty_data_paths"] = empty
-        report["unresolved_hub_data"] = [_hub_data_arg(hf_id, given[hf_id]) for hf_id in unresolved]
+        report["unresolved_hub_data"] = [_hub_data_arg(hf_id, hub_data[hf_id]) for hf_id in unresolved]
     return doc
 
 
@@ -243,21 +243,21 @@ def check_data_args(values: Iterable[str]) -> list[str]:
     hf:// 로 시작하는 값이 데이터셋 저장소 하나를 가리키는가 → 로컬 경로가 있는가 → 허브 데이터셋의 리비전이 허브에 있는가
     (저장소는 있는데 그 리비전이 없다고 답한 것만 오류다)."""
     try:
-        local, given = _split_data_args(values)                    # hf://datasets/<id> 는 경로가 아니라 허브 데이터셋이다
+        local, hub_data = _split_data_args(values)                 # hf://datasets/<id> 는 경로가 아니라 허브 데이터셋이다
     except ValueError as e:
         return [str(e)]
     missing = [d for d in local if not Path(d).expanduser().exists()]
     if missing:
         return [f"data path not found: {', '.join(missing)}"]
-    return [f"--data {ref}: revision not found on huggingface.co ({reason})" for ref, reason in _missing_revisions(given)]
+    return [f"--data {ref}: revision not found on huggingface.co ({reason})" for ref, reason in _missing_revisions(hub_data)]
 
 
 def _split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | None]]:
     """scan --data 값들을 로컬 데이터 경로와 허브 데이터셋으로 가른다. 허브 데이터셋은 hf://datasets/<id>[@<리비전>] 이고
     id → 리비전(안 주면 None)으로 돌려준다. 같은 id 를 같은 리비전으로 두 번 주면 한 번으로 친다.
     hf:// 로 시작하는데 데이터셋 저장소 하나를 가리키지 않거나, 같은 id 를 다른 리비전으로 주면 ValueError."""
-    local: list[str] = []
-    given: dict[str, str | None] = {}
+    local: list[str] = []                          # 로컬 데이터 경로
+    hub_data: dict[str, str | None] = {}           # 허브 데이터셋 id → 리비전 (안 주면 None)
     for value in values:
         if not value.startswith("hf://"):
             local.append(value)
@@ -266,10 +266,10 @@ def _split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | 
         hf_id = hf_id.rstrip("/")
         if not value.startswith(HF_DATA_ARG) or not HF_ID.match(hf_id) or (at and not _HF_REVISION.match(revision)):
             raise ValueError(f"--data {value}: not a Hugging Face dataset, use hf://datasets/<owner>/<name>[@<revision>]")
-        if hf_id in given and given[hf_id] != (revision or None):
-            raise ValueError(f"--data {hf_id}: given with two revisions ({given[hf_id] or 'latest'}, {revision or 'latest'})")
-        given[hf_id] = revision or None
-    return local, given
+        if hf_id in hub_data and hub_data[hf_id] != (revision or None):
+            raise ValueError(f"--data {hf_id}: given with two revisions ({hub_data[hf_id] or 'latest'}, {revision or 'latest'})")
+        hub_data[hf_id] = revision or None
+    return local, hub_data
 
 
 def _hub_data_arg(hf_id: str, revision: str | None = None) -> str:
@@ -277,11 +277,11 @@ def _hub_data_arg(hf_id: str, revision: str | None = None) -> str:
     return HF_DATA_ARG + hf_id + (f"@{revision}" if revision else "")
 
 
-def _missing_revisions(given: dict[str, str | None]) -> list[tuple[str, str]]:
+def _missing_revisions(hub_data: dict[str, str | None]) -> list[tuple[str, str]]:
     """--data 로 리비전을 준 허브 데이터셋 가운데, 저장소는 있는데 그 리비전이 없다고 허브가 답한(404) 것의 (--data 표기, 허브의 오류 문구).
     check_data_args 가 불러 입력 실수로 멈춘다. 허브에는 common/hub.py 로 묻는다. 저장소가 없거나 비공개라 401 이거나
     허브에 닿지 않으면 판단하지 않는다 (스캔은 이름과 리비전을 남기고 경고한다)."""
-    pinned = sorted((hf_id, revision) for hf_id, revision in given.items() if revision)
+    pinned = sorted((hf_id, revision) for hf_id, revision in hub_data.items() if revision)
     if not pinned or not hub.hf_reachable():
         return []
     out: list[tuple[str, str]] = []
@@ -1151,14 +1151,14 @@ def _number(v) -> str:
 # ── Hugging Face 허브 ────────────────────────────────────────────────────────
 
 def _fill_from_hub(doc: dict, by_hf_id: dict[str, dict], facts: Facts | None = None,
-                   revisions: dict[str, str] | None = None, given: Iterable[str] = ()) -> list[str]:
+                   revisions: dict[str, str] | None = None, hub_data: Iterable[str] = ()) -> list[str]:
     """허브 응답으로 채우고, 같은 데이터셋을 다른 id 로 부른 컴포넌트는 정식 id 의 컴포넌트 하나로 모은다.
     revisions 는 id → 물을 리비전(--data 나 코드의 revision=)이다. 리비전이 있는 것은 그 리비전으로 묻고, 그 응답이 앞선 조회보다
     우선해 정식 id 의 응답이 된다 (version 은 응답의 전체 커밋 해시). 조회가 안 되면 리비전을 version 으로 남긴다.
     datasets-server 는 최신 리비전만 보므로 리비전이 최신이 아니면 /size·/statistics 는 묻지 않는다.
-    given 은 --data 로 준 id 들이고, 돌려주는 것은 그 가운데 조회가 안 된 id 들. 허브에 닿는지는 부르는 쪽(discover_datasets)이 먼저 본다."""
+    hub_data 는 --data 로 준 id 들이고, 돌려주는 것은 그 가운데 조회가 안 된 id 들. 허브에 닿는지는 부르는 쪽(discover_datasets)이 먼저 본다."""
     revisions = revisions or {}
-    given = set(given)
+    hub_data = set(hub_data)
     info_by_canonical: dict[str, dict] = {}
     pinned: dict[str, str] = {}                    # 정식 id → 응답을 받은 리비전
     members: dict[str, list[str]] = {}             # 정식 id → 그것을 부른 id 들 (정렬 순서)
@@ -1180,7 +1180,7 @@ def _fill_from_hub(doc: dict, by_hf_id: dict[str, dict], facts: Facts | None = N
         else:
             if revision and not by_hf_id[hf_id].get("version"):
                 by_hf_id[hf_id]["version"] = revision
-            if hf_id in given:
+            if hf_id in hub_data:
                 unresolved.append(hf_id)
         members.setdefault(canonical, []).append(hf_id)
 
