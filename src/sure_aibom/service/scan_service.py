@@ -59,7 +59,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
     log(f"[sure-aibom] Generating {SPEC_BY_FORMAT[fmt][spec].name} for {target}" + (f", data from {', '.join(data)}" if data else ""))
 
     sbom: dict | None = None                                      # syft 가 낸 문서 (S-BOM). 실패하면 None 으로 남는다
-    failed: list[str] = []
+    failed: list[str] = []                                        # 실패한 단계 이름 (syft, pulling image, unpacking image, cdxgen)
     with tempfile.TemporaryDirectory(prefix="sure-aibom-", ignore_cleanup_errors=True) as tmp:   # 이미지를 푼 임시 폴더는 커서 끝나면 지운다
         workdir = Path(tmp)
 
