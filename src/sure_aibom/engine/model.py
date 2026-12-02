@@ -52,10 +52,10 @@ import struct
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
+from ..utils.counts import plural
 from ..utils.dataset_utils import HF_ID
 from ..utils.facts import Facts
 from ..utils.log import detail
-from ..utils.summary import count
 from .common import hub
 from .common.component import INTERNAL_MODEL_PREFIX, MODEL_TYPE, hub_model_id
 from .common.files import find_file, is_inside, relative_path
@@ -457,8 +457,8 @@ def hub_text(report: dict) -> str:
     if report["hub_skipped"]:
         return f"skipped: {report['hub_skipped']}"
     if report["hub_missing"]:
-        return f"{report['hub']} of {count(report['models'], 'hub model')} ({len(report['hub_missing'])} without hub info)"
-    return count(report["hub"], "hub model")
+        return f"{report['hub']} of {plural(report['models'], 'hub model')} ({len(report['hub_missing'])} without hub info)"
+    return plural(report["hub"], "hub model")
 
 
 # ── Hub API 응답 → 필드 ────────────────────────────────────────────────────────

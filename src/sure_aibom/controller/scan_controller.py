@@ -7,10 +7,10 @@ import sys
 from pathlib import Path
 
 from ..service import scan_service
+from ..utils.counts import groups, plural
 from ..utils.exit_codes import EXIT_TOOL
 from ..utils.formats import SPEC_BY_FORMAT, default_spec
 from ..utils.log import log, set_verbose
-from ..utils.summary import count, groups
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
@@ -45,8 +45,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
     # 결과 로그: 요약 한 줄을 찍는다. 단계 줄들을 더하지 않고 다 만든 BOM 을 다시 센다 (병합·별칭 합치기로 줄어든 만큼이 여기 반영된다).
     # 실패한 단계가 있으면 BOM 은 썼어도 모자란 BOM 이라고 알리고 종료 코드 2 로 끝낸다
     bom = result.bom
-    log(f"[sure-aibom] Wrote {args.output or 'stdout'} ({count(len(bom['components']), 'component')}: "
-        f"{groups(bom['components'])}; {count(len(bom['dependencies']), 'dependency', 'dependencies')})")
+    log(f"[sure-aibom] Wrote {args.output or 'stdout'} ({plural(len(bom['components']), 'component')}: "
+        f"{groups(bom['components'])}; {plural(len(bom['dependencies']), 'dependency', 'dependencies')})")
     if result.failed:
         log(f"[sure-aibom] error: {' and '.join(result.failed)} failed, so the BOM is incomplete")
         return EXIT_TOOL

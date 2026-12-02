@@ -25,9 +25,9 @@ import os
 import sys
 from pathlib import Path
 
+from ..utils.counts import plural
 from ..utils.exceptions import RunnerError
 from ..utils.log import detail
-from ..utils.summary import count
 from .common import hub
 from .common.component import HYPERPARAMETER_BY_PROPERTY, HYPERPARAMETER_JSON, hub_model_id
 from .common.proc import load_json_file, run
@@ -81,8 +81,8 @@ def owasp_text(report: dict) -> str:
     if report["skipped"]:
         return f"skipped: {report['skipped']}"
     if report["failed"]:
-        return f"{report['enriched']} of {count(report['models'], 'hub model')} ({len(report['failed'])} failed)"
-    return count(report["enriched"], "hub model")
+        return f"{report['enriched']} of {plural(report['models'], 'hub model')} ({len(report['failed'])} failed)"
+    return plural(report["enriched"], "hub model")
 
 
 def _skip_reason() -> str | None:

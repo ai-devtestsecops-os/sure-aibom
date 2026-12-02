@@ -30,15 +30,15 @@ from ..engine.owasp_aibom_generator import enrich_with_owasp_aibom_generator, ow
 from ..engine.spdx import convert_spdx
 from ..engine.syft import run_syft
 from ..engine.target import check_target, is_archive, scan_root
+from ..utils.counts import groups, plural
 from ..utils.dataset_utils import is_dataset
 from ..utils.exceptions import ImageExtractionError, RunnerError
 from ..utils.facts import Facts
 from ..utils.formats import SPEC_BY_FORMAT
 from ..utils.log import log, stage, stage_failed
-from ..utils.summary import count, groups
 
 # 줄은 utils/log.py 의 함수로 찍는다. stage 는 단계 한 줄, stage_failed 는 실패한 단계 한 줄과 그 상세, log 는 항상 찍는 줄(시작, 경고)이고,
-# engine 모듈은 -v 일 때만 찍히는 detail 을 직접 가져다 쓴다. 단계 줄에 적는 글은 utils/summary.py 와 그 단계의 engine 파일이 만든다.
+# engine 모듈은 -v 일 때만 찍히는 detail 을 직접 가져다 쓴다. 단계 줄에 적는 글은 utils/counts.py 와 그 단계의 engine 파일이 만든다.
 
 
 @dataclass
@@ -89,7 +89,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
             if tar is not None:
                 try:
                     layers, image_name = extract_image(tar, workdir / "rootfs")
-                    stage("Unpacking image", count(layers, "layer"))
+                    stage("Unpacking image", plural(layers, "layer"))
                     scan_dir = str(workdir / "rootfs")
                 except ImageExtractionError as e:
                     stage_failed("Unpacking image", e)
@@ -137,7 +137,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
         datasets: dict = {}
         ai_doc = discover_datasets(ai_doc, scan_dir, report=datasets, data_paths=data,
                                    model_infos=hub_models["model_infos"], hub_reachable=hub_models["hub_reachable"], facts=facts)
-        total = count(sum(1 for c in ai_doc.get("components") or [] if is_dataset(c)), "dataset")
+        total = plural(sum(1 for c in ai_doc.get("components") or [] if is_dataset(c)), "dataset")
         stage("Generating D-BOM", total + (" (huggingface.co unreachable, hub details skipped)" if datasets.get("hub_unreachable") else ""))
         for path in datasets.get("empty_data_paths") or []:
             log(f"[sure-aibom] warning: no data files in {path}")
@@ -146,7 +146,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
 
         # 병합: 다 채운 뒤에 syft 문서와 하나로 합친다. 병합이 bom-ref 를 다시 매기면서 facts 의 기록도 새 bom-ref 로 옮긴다
         merged = merge([*docs, ai_doc], root=scan_root(target, image_name), facts=facts)
-        stage("Merging BOMs", count(len(merged["components"]), "component"))      # 합친 뒤의 수. 끝의 Wrote 줄이 세는 수와 같다
+        stage("Merging BOMs", plural(len(merged["components"]), "component"))      # 합친 뒤의 수. 끝의 Wrote 줄이 세는 수와 같다
 
         # 규제 필드: 앞 단계들이 모아 둔 값을 aibom-v0.6 필드로 옮긴다. 형태는 spec 이 정한다 (1.7 은 properties 형, v0.6 과 3.0.1 은 typed 형)
         regulation: dict = {}
@@ -160,6 +160,6 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
             out_doc = convert_spdx(merged, spec, facts=facts)
             graph = out_doc["@graph"]
             stage(f"Converting to {SPEC_BY_FORMAT[fmt][spec].name}",
-                  f"{count(sum(1 for e in graph if e['type'] not in ('CreationInfo', 'Relationship')), 'element')}, "
-                  f"{count(sum(1 for e in graph if e['type'] == 'Relationship'), 'relationship')}")
+                  f"{plural(sum(1 for e in graph if e['type'] not in ('CreationInfo', 'Relationship')), 'element')}, "
+                  f"{plural(sum(1 for e in graph if e['type'] == 'Relationship'), 'relationship')}")
         return ScanResult(doc=out_doc, bom=merged, failed=failed)
