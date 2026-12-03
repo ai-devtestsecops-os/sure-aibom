@@ -17,7 +17,7 @@ import sure_aibom.engine.dataset as ds
 from sure_aibom.engine.owasp_aibom_generator import _skip_reason
 from sure_aibom.engine.common.component import INTERNAL_PREFIX
 from sure_aibom.engine.common.licenses import card_licenses, license_entry
-from sure_aibom.engine.dataset import discover_datasets, missing_revisions
+from sure_aibom.engine.dataset import _missing_revisions, check_data_args, dataset_text, discover_datasets
 from sure_aibom.engine.merge import merge
 from sure_aibom.engine.form import regulate
 from sure_aibom.engine.validation import _validate_cdx
@@ -519,6 +519,7 @@ def test_data_paths_are_deduplicated_and_names_do_not_collide(tmp_path, online):
     assert [d["name"] for d in found["data:local/data@"]["data"]] == ["data/x.csv"]
     assert [d["name"] for d in found["data:local/data-2@"]["data"]] == ["data/y.csv"]
     assert report["empty_data_paths"] == [str(tmp_path / "a/data/x.csv"), str(tmp_path / "empty"), str(tmp_path / "missing")]
+    assert report["datasets"] == 2 and dataset_text(report) == "2 datasets"                 # 단계 줄에 적히는 글
 
 
 def test_nested_files_keep_their_path_and_statistics_prefix(tmp_path, online):
@@ -793,6 +794,7 @@ def test_offline_reads_no_model_card_and_says_so_once(tmp_path, monkeypatch, log
     before = json.dumps(doc)
     out = discover_datasets(doc, str(tmp_path), report=report)
     assert json.dumps(out) == before and report["hub_unreachable"] is True and checks == [True]
+    assert dataset_text(report) == "1 dataset (huggingface.co unreachable, hub details skipped)"   # 단계 줄에 적히는 글
     assert logs == ["[dataset] huggingface.co unreachable: 1 dataset keeps name and purl only, 1 hub model card not read"]
 
 
@@ -1009,25 +1011,25 @@ def test_image_target_only_enriches_existing_components(online):
 OLD_IMDB_SHA = "94a9845cc862de210d27b3556c1cb6fe94d7a0f2"            # stanfordnlp/imdb 의 예전 커밋 (실제 허브: 2022-11-18)
 
 
-@pytest.mark.parametrize("values, local, given", [
+@pytest.mark.parametrize("values, local, hub_data", [
     (["data", "hf://datasets/stanfordnlp/imdb"], ["data"], {IMDB: None}),
     (["hf://datasets/stanfordnlp/imdb@e6281661", "hf://datasets/stanfordnlp/imdb@e6281661"], [], {IMDB: "e6281661"}),   # 같은 것 두 번은 한 번
     (["hf://datasets/imdb@refs/pr/1", "hf://datasets/acme/eval-set/"], [], {"imdb": "refs/pr/1", "acme/eval-set": None}),  # 이름만 있는 id, 끝 슬래시
 ])
-def test_split_data_args_separates_local_paths_and_hub_datasets(values, local, given):
-    assert ds.split_data_args(values) == (local, given)
+def test_split_data_args_separates_local_paths_and_hub_datasets(values, local, hub_data):
+    assert ds._split_data_args(values) == (local, hub_data)
 
 
 @pytest.mark.parametrize("value", ["hf://datasets/", "hf://datasets/a/b/train.csv", "hf://datasets/a/b@", "hf://datasets/a/b@v 1",
                                    "hf://stanfordnlp/imdb", "hf://models/a/b"])
 def test_split_data_args_rejects_anything_but_one_dataset_repository(value):
     with pytest.raises(ValueError, match="not a Hugging Face dataset"):
-        ds.split_data_args([value])
+        ds._split_data_args([value])
 
 
 def test_split_data_args_rejects_one_dataset_with_two_revisions():
     with pytest.raises(ValueError, match=r"two revisions \(main, latest\)"):
-        ds.split_data_args(["hf://datasets/stanfordnlp/imdb@main", "hf://datasets/stanfordnlp/imdb"])
+        ds._split_data_args(["hf://datasets/stanfordnlp/imdb@main", "hf://datasets/stanfordnlp/imdb"])
 
 
 def test_hub_dataset_given_with_data_is_built_like_one_found_in_code(tmp_path, online):
@@ -1138,12 +1140,27 @@ def test_missing_revisions_reports_only_what_the_hub_says_does_not_exist(monkeyp
     asked: list[str] = []
     monkeypatch.setattr(hub, "fetch_revision_error", lambda hf_id, revision: asked.append(hf_id) or answers.get(hf_id))
     given = {"stanfordnlp/imdb": "nope", "nobody/private": "v1", "acme/ok": "main", "acme/latest": None}
-    assert missing_revisions(given) == [("hf://datasets/stanfordnlp/imdb@nope", "Invalid rev id: nope")]   # 401 은 없는 것인지 비공개인지 모른다
+    assert _missing_revisions(given) == [("hf://datasets/stanfordnlp/imdb@nope", "Invalid rev id: nope")]  # 401 은 없는 것인지 비공개인지 모른다
     assert sorted(asked) == ["acme/ok", "nobody/private", "stanfordnlp/imdb"]                              # 리비전을 안 준 것은 묻지 않는다
     monkeypatch.setattr(hub, "hf_reachable", lambda: False)
-    assert missing_revisions(given) == []                                                              # 허브에 닿지 않으면 판단하지 않는다
+    assert _missing_revisions(given) == []                                                             # 허브에 닿지 않으면 판단하지 않는다
     monkeypatch.setattr(hub, "hf_reachable", lambda: pytest.fail("리비전이 없는데 네트워크를 봤다"))
-    assert missing_revisions({"acme/latest": None}) == []
+    assert _missing_revisions({"acme/latest": None}) == []
+
+
+def test_check_data_args_looks_at_the_form_then_local_paths_then_hub_revisions(tmp_path, monkeypatch):
+    """scan 이 도구를 돌리기 전에 부르는 --data 확인. 앞의 확인에서 걸리면 뒤는 보지 않는다 (경로가 틀렸으면 허브에 묻지 않는다)."""
+    monkeypatch.setattr(hub, "hf_reachable", lambda: True)
+    asked: list[str] = []
+    monkeypatch.setattr(hub, "fetch_revision_error", lambda hf_id, revision: asked.append(hf_id) or (404, f"Invalid rev id: {revision}"))
+    here, nope, also, gone = str(tmp_path), str(tmp_path / "nope"), str(tmp_path / "also"), "hf://datasets/stanfordnlp/imdb@gone"
+    assert check_data_args([]) == [] and check_data_args([here, "hf://datasets/stanfordnlp/imdb"]) == []
+    assert check_data_args([nope, "hf://datasets/a/b/train.csv", gone]) == [
+        "--data hf://datasets/a/b/train.csv: not a Hugging Face dataset, use hf://datasets/<owner>/<name>[@<revision>]"]
+    assert check_data_args([nope, here, also, gone]) == [f"data path not found: {nope}, {also}"]
+    assert asked == []                                                                                 # 여기까지는 허브에 묻지 않았다
+    assert check_data_args([here, gone]) == [f"--data {gone}: revision not found on huggingface.co (Invalid rev id: gone)"]
+    assert asked == [IMDB]
 
 
 def test_a_dataset_both_given_and_found_in_code_is_one_component_at_the_given_revision(tmp_path, monkeypatch, imdb):

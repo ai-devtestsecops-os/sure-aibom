@@ -31,10 +31,9 @@ from datetime import datetime, timezone
 from typing import Iterable
 
 from ..utils.facts import Facts
-from .common.component import fill_missing, identity
+from .common.component import CDX_SPEC_VERSION, fill_missing, identity
 from .common.licenses import license_entry
 
-SPEC_VERSION = "1.7"
 ROOT_TYPE_BY_KIND = {"directory": "application", "image": "container"}
 LIFECYCLE_BY_KIND = {"directory": "pre-build", "image": "post-build"}   # CycloneDX metadata.lifecycles 의 미리 정한 단계
 IMAGE_LABEL_PREFIX = "syft:image:labels:"
@@ -145,7 +144,7 @@ def merge(docs: list[dict], root: tuple[str, str] | None = None, facts: Facts | 
 
     return {
         "bomFormat": "CycloneDX",
-        "specVersion": SPEC_VERSION,
+        "specVersion": CDX_SPEC_VERSION,
         "serialNumber": f"urn:uuid:{uuid.uuid4()}",
         "version": 1,
         "metadata": metadata,

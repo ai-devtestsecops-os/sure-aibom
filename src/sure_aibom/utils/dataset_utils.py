@@ -1,7 +1,7 @@
-"""데이터셋 컴포넌트를 알아보는 함수와 상수. service 와 engine 이 같이 쓴다.
+"""데이터셋 컴포넌트를 알아보는 함수와 상수. utils/counts.py 와 engine 이 같이 쓴다.
 
-    is_dataset         D-BOM 으로 세는 컴포넌트인가 (service 가 단계 줄과 요약 줄에서 셀 것을, engine/spdx.py 가 데이터셋 요소로 바꿀
-                       것을 고를 때 쓴다)
+    is_dataset         D-BOM 으로 세는 컴포넌트인가 (utils/counts.py 와 engine/dataset.py 가 단계 줄과 요약 줄에서 셀 것을, engine/spdx.py 가
+                       데이터셋 요소로 바꿀 것을 고를 때 쓴다)
     hf_dataset_id_of   허브 데이터셋이면 그 id (engine/dataset.py 가 이미 있는 데이터셋 컴포넌트를 id 로 찾을 때 쓴다)
 
 상수는 CycloneDX 의 데이터 컴포넌트 type 값과, 허브 id · 허브 데이터셋 주소의 모양이다. engine/dataset.py 가 데이터셋 컴포넌트를 만들고
@@ -17,7 +17,8 @@ DATASET_KIND = "dataset"       # data[].type 의 다섯 값 중 D-BOM 으로 치
 
 # ── 허브 id 와 허브 데이터셋 주소의 모양 ────────────────────────────────────────
 HF_ID = re.compile(r"^[A-Za-z0-9][\w.-]*(?:/[A-Za-z0-9][\w.-]*)?$")
-HF_DATASET_PURL = re.compile(r"^pkg:huggingface/datasets/(?P<id>[^@?#]+)")
+HF_DATASET_PURL_PREFIX = "pkg:huggingface/datasets/"   # 허브 데이터셋 purl 의 앞머리. 뒤에 id 가 온다
+HF_DATASET_PURL = re.compile(rf"^{re.escape(HF_DATASET_PURL_PREFIX)}(?P<id>[^@?#]+)")
 HF_DATASET_URL = re.compile(r"^https?://huggingface\.co/datasets/(?P<id>[^?#]+?)/?$")
 
 

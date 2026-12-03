@@ -45,12 +45,12 @@ from urllib.parse import quote
 
 from ..utils.dataset_utils import is_dataset
 from ..utils.facts import Facts
+from ..utils.formats import SPEC_BY_FORMAT
 from ..utils.log import detail
 from .common.component import MODEL_TYPE, identity
 
 SPEC_VERSION = "3.0.1"
 CONTEXT = "https://spdx.org/rdf/3.0.1/spdx-context.jsonld"
-SPECS = ("3.0.1", "v0.6")
 PROFILES = ["core", "software", "ai", "dataset", "simpleLicensing", "extension"]
 
 # CycloneDX component.type → software_primaryPurpose
@@ -90,8 +90,8 @@ SAFE = ":/@!$&'()*+,;="                  # IRI 조각(fragment)에 그대로 둘
 
 def convert_spdx(doc: dict, spec: str = SPEC_VERSION, facts: Facts | None = None) -> dict:
     """CycloneDX 문서를 SPDX 3.0.1 JSON-LD 로 바꿔 돌려준다 (입력은 그대로 둔다). facts 는 수집 단계의 메모리 부가 기록."""
-    if spec not in SPECS:
-        raise ValueError(f"spec 은 {SPECS} 중 하나여야 한다: {spec!r}")
+    if spec not in SPEC_BY_FORMAT["spdx"]:
+        raise ValueError(f"spec 은 {tuple(SPEC_BY_FORMAT['spdx'])} 중 하나여야 한다: {spec!r}")
     return _Converter(doc, spec, facts).run()
 
 

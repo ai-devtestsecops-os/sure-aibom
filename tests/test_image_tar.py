@@ -192,8 +192,3 @@ def _plain_tar(path: Path, files: dict[str, bytes]) -> None:
     with tarfile.open(path, "w") as t:
         for name, data in files.items():
             _add(t, name, data)
-
-
-def test_is_archive():
-    assert im.is_archive("image.tar") and im.is_archive("IMG.TAR.GZ") and im.is_archive("x.tgz")
-    assert not im.is_archive("alpine:3.20") and not im.is_archive("ghcr.io/org/img@sha256:abc") and not im.is_archive("./project")

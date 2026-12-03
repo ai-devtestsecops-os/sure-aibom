@@ -1,5 +1,9 @@
 """스캔 대상 안의 데이터셋을 찾아 type=data 컴포넌트로 만든다 (D-BOM). M-BOM 보강 뒤, 병합 앞에서 돈다.
 
+    discover_datasets   문서에 데이터셋 컴포넌트를 더한다
+    dataset_text        D-BOM 의 결과를 단계 줄에 적을 글로 바꾼다
+    check_data_args     scan --data 값들의 입력 확인. scan 이 도구를 돌리기 전에 부른다
+
 출처 두 가지:
     1) Hugging Face 데이터셋 참조
        - cdxgen 이 로컬 모델 README 의 datasets: 로 만든 type=data 컴포넌트 (purl, data[].name "datasets/<id>", group "datasets",
@@ -14,7 +18,7 @@
          허브 모델인지는 common/component.py 의 hub_model_id 로 가른다 (로컬 모델 파일에서 찾은 모델은 뺀다).
        - scan --data hf://datasets/<id>[@<리비전>] 으로 직접 준 것 (huggingface_hub 의 HfFileSystem 표기). 코드에서 찾은 것과 같은 모양으로
          만든다. 리비전은 코드의 revision= 보다 우선한다. 저장소는 있는데 그 리비전이 없다고 허브가 답하면(404) scan 이 도구를 돌리기
-         전에 오류로 끝낸다 (missing_revisions). 저장소가 없는 것과 비공개인 것은 허브가 둘 다 401 로 답해 구분하지 않는다.
+         전에 오류로 끝낸다 (check_data_args). 저장소가 없는 것과 비공개인 것은 허브가 둘 다 401 로 답해 구분하지 않는다.
        리비전(--data 나 코드의 revision=)이 있으면 GET {HF_ENDPOINT}/api/datasets/<id>/revision/<리비전> 으로 묻고 version 은 응답의 전체
        커밋 해시이며, 조회가 안 되면 리비전을 그대로 둔다. datasets-server 는 최신 리비전만 보므로 최신이 아니면 /size·/statistics 를 묻지 않는다.
        네트워크가 닿으면 GET {HF_ENDPOINT}/api/datasets/<id> 로 채우고, 닿지 않으면 이름·purl 만 두고 한 번 알린다.
@@ -71,7 +75,9 @@ from typing import Iterable
 
 import yaml
 
-from ..utils.dataset_utils import DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DATASET_URL, HF_ID, hf_dataset_id_of
+from ..utils.counts import plural
+from ..utils.dataset_utils import (DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DATASET_PURL_PREFIX, HF_DATASET_URL, HF_ID,
+                                   hf_dataset_id_of, is_dataset)
 from ..utils.facts import Facts
 from ..utils.log import detail
 from .common import hub
@@ -80,7 +86,6 @@ from .common.files import SKIP_DIRS, find_file, is_inside, notebook_code, relati
 from .common.licenses import card_licenses
 
 
-HF_DATASETS_PURL = "pkg:huggingface/datasets/"
 HF_DATA_ARG = "hf://datasets/"                   # scan --data 로 허브 데이터셋을 주는 표기. huggingface_hub 의 HfFileSystem 경로와 같다
 _HF_REVISION = re.compile(r"^[^\s@]+$")          # 브랜치·태그·커밋 해시. 짧은 해시도 허브가 전체 해시로 풀어 준다
 
@@ -144,17 +149,17 @@ STATISTICS_FILE_LIMIT = JSON_PARSE_LIMIT                      # 로컬 파일 �
 
 # ── 진입점 ──────────────────────────────────────────────────────────────────
 
-def discover_datasets(merged: dict, target: str, report: dict | None = None, data_paths: Iterable[str] = (),
-             model_infos: dict | None = None, hub_reachable: bool | None = None, facts: Facts | None = None) -> dict:
+def discover_datasets(doc: dict, target: str, report: dict | None = None, data_paths: Iterable[str] = (),
+                      model_infos: dict | None = None, hub_reachable: bool | None = None, facts: Facts | None = None) -> dict:
     """문서(cdxgen 이 내고 M-BOM 보강이 채운 것)에 데이터셋 컴포넌트를 더한다. 찾은 것이 없으면 문서는 바이트 단위로 그대로다. 허브 조회는 common/hub.py 로
     한다: hf_reachable, fetch_model_info, fetch_dataset_info, fetch_dataset_size, fetch_dataset_statistics.
-    data_paths 는 scan --data 값들로, 로컬 데이터 경로이거나 hf://datasets/<id>[@<리비전>] 꼴의 허브 데이터셋이다 (split_data_args).
+    data_paths 는 scan --data 값들로, 로컬 데이터 경로이거나 hf://datasets/<id>[@<리비전>] 꼴의 허브 데이터셋이다 (_split_data_args).
     model_infos 는 M-BOM 보강이 받아 둔 허브 모델 id → Hub API 응답이고, 주면 허브 모델 카드를 다시 묻지 않는다. hub_reachable 은
-    M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다. report 를 주면 hub_unreachable(허브에 물을
+    M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다. report 를 주면 datasets(문서의 데이터셋 수), hub_unreachable(허브에 물을
     것이 있는데 닿지 않았는지), empty_data_paths(데이터 파일이 하나도 없던 경로), unresolved_hub_data(허브에 닿는데 조회가 안 된
     --data 허브 데이터셋)를 적는다. facts 를 주면 모델 카드 데이터셋의 역할(학습·평가)과 허브 응답의 lastModified 를 거기 적는다."""
-    local_paths, given = split_data_args(data_paths)              # given: --data 로 준 허브 데이터셋 id → 리비전 (안 주면 None)
-    components: list[dict] = merged.setdefault("components", [])
+    local_paths, hub_data = _split_data_args(data_paths)          # hub_data: --data 로 준 허브 데이터셋 {id: 리비전} (안 주면 None)
+    components: list[dict] = doc.setdefault("components", [])
     by_hf_id: dict[str, dict] = {}
     for comp in components:
         hf_id = hf_dataset_id_of(comp)
@@ -164,7 +169,7 @@ def discover_datasets(merged: dict, target: str, report: dict | None = None, dat
     root = Path(target)
     code_calls = _scan_sources(root) if root.is_dir() else {}           # id → [(그것을 부른 소스 파일, revision= 값)]
     revisions = _code_revisions(code_calls)                              # 물을 리비전. --data 로 준 것이 코드의 것보다 우선한다
-    for hf_id, revision in given.items():
+    for hf_id, revision in hub_data.items():
         if revision:
             if revisions.get(hf_id, revision) != revision:
                 detail(f"[dataset] {hf_id}: --data revision {revision} used over {revisions[hf_id]} in code")
@@ -172,15 +177,15 @@ def discover_datasets(merged: dict, target: str, report: dict | None = None, dat
 
     # --data 로 준 것도 코드에서 찾은 것과 같은 모양으로 만들고 루트가 dependsOn 한다. evidence 에는 코드에서 찾은 위치만 적는다
     new_refs: list[str] = []
-    for hf_id in sorted(set(code_calls) | set(given)):
+    for hf_id in sorted(set(code_calls) | set(hub_data)):
         comp = by_hf_id.get(hf_id)
         if comp is None:
             comp = _new_hf_component(hf_id)
             components.append(comp)
             by_hf_id[hf_id] = comp
             new_refs.append(comp["bom-ref"])
-        if hf_id in given:
-            detail(f"[dataset] {hf_id}: given with --data" + (f" at revision {given[hf_id]}" if given[hf_id] else ""))
+        if hf_id in hub_data:
+            detail(f"[dataset] {hf_id}: given with --data" + (f" at revision {hub_data[hf_id]}" if hub_data[hf_id] else ""))
         if hf_id in code_calls:
             occurrences = comp.setdefault("evidence", {}).setdefault("occurrences", [])
             known = {o.get("location") for o in occurrences}
@@ -188,8 +193,8 @@ def discover_datasets(merged: dict, target: str, report: dict | None = None, dat
 
     # 로컬 모델 카드는 파일이라 네트워크 없이 읽는다. 여기서 생긴 데이터셋도 아래 허브 확인과 조회에 들어간다.
     if root.is_dir():
-        _datasets_from_local_model_cards(merged, root, by_hf_id, facts)
-    _datasets_named_by_models(merged, by_hf_id, facts)
+        _datasets_from_local_model_cards(doc, root, by_hf_id, facts)
+    _datasets_named_by_models(doc, by_hf_id, facts)
 
     # 허브에 닿는지는 한 번만 본다. 물을 것(허브 모델의 카드, 허브 데이터셋)이 없으면 보지 않는다.
     hub_models = [(c, model_id) for c in components if (model_id := hub_model_id(c))]
@@ -202,7 +207,7 @@ def discover_datasets(merged: dict, target: str, report: dict | None = None, dat
             skipped += [f"{m} hub model card{'s' if m != 1 else ''} not read"] if m else []
             detail(f"[dataset] huggingface.co unreachable: {', '.join(skipped)}")
     if reachable and hub_models:
-        _datasets_from_model_cards(merged, hub_models, by_hf_id, model_infos, facts)
+        _datasets_from_model_cards(doc, hub_models, by_hf_id, model_infos, facts)
 
     empty: list[str] = []
     for comp in _data_components(local_paths, empty):
@@ -210,39 +215,66 @@ def discover_datasets(merged: dict, target: str, report: dict | None = None, dat
         new_refs.append(comp["bom-ref"])
 
     if new_refs:
-        _link_from_root(merged, new_refs)
+        _link_from_root(doc, new_refs)
     unresolved: list[str] = []
     if reachable and by_hf_id:
-        unresolved = _fill_from_hub(merged, by_hf_id, facts, revisions, given)
+        unresolved = _fill_from_hub(doc, by_hf_id, facts, revisions, hub_data)
     elif not reachable:
         for hf_id, revision in revisions.items():                # 허브에 못 물어도 리비전은 남긴다
             if not by_hf_id[hf_id].get("version"):
                 by_hf_id[hf_id]["version"] = revision
     if report is not None:
+        report["datasets"] = sum(1 for c in doc.get("components") or [] if is_dataset(c))
         report["hub_unreachable"] = not reachable
         report["empty_data_paths"] = empty
-        report["unresolved_hub_data"] = [_hub_data_arg(hf_id, given[hf_id]) for hf_id in unresolved]
-    return merged
+        report["unresolved_hub_data"] = [_hub_data_arg(hf_id, hub_data[hf_id]) for hf_id in unresolved]
+    return doc
 
 
-def split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | None]]:
-    """scan --data 값들을 로컬 데이터 경로와 허브 데이터셋으로 가른다. 허브 데이터셋은 hf://datasets/<id>[@<리비전>] 이고
-    id → 리비전(안 주면 None)으로 돌려준다. 같은 id 를 같은 리비전으로 두 번 주면 한 번으로 친다.
+def dataset_text(report: dict) -> str:
+    """단계 줄에 적을 D-BOM 의 결과. discover_datasets 가 채운 report 를 읽는다.
+    "4 datasets" · "4 datasets (huggingface.co unreachable, hub details skipped)"."""
+    text = plural(report["datasets"], "dataset")
+    return text + (" (huggingface.co unreachable, hub details skipped)" if report["hub_unreachable"] else "")
+
+
+def check_data_args(values: Iterable[str]) -> list[str]:
+    """scan --data 값들을 도구를 돌리기 전에 본다. 문제가 있으면 오류 문구들, 없으면 빈 목록. 앞의 확인에서 걸리면 뒤는 보지 않는다.
+    hf:// 로 시작하는 값이 데이터셋 저장소 하나를 가리키는가 → 로컬 경로가 있는가 → 허브 데이터셋의 리비전이 허브에 있는가
+    (저장소는 있는데 그 리비전이 없다고 답한 것만 오류다)."""
+    # ① hf:// 값의 꼴을 보며 로컬 경로와 허브 데이터셋으로 나눈다. 꼴이 틀리면 그 오류 하나로 끝낸다
+    try:
+        local, hub_data = _split_data_args(values)
+    except ValueError as e:
+        return [str(e)]
+    # ② 로컬 경로가 디스크에 있는가. 없는 것이 있으면 모아서 오류 하나로 끝낸다 (허브는 묻지 않는다)
+    missing = [d for d in local if not Path(d).expanduser().exists()]
+    if missing:
+        return [f"data path not found: {', '.join(missing)}"]
+    # ③ 리비전을 준 허브 데이터셋의 그 리비전이 허브에 있는가. 없다고 답한 것마다 오류 하나
+    return [f"--data {ref}: revision not found on huggingface.co ({reason})" for ref, reason in _missing_revisions(hub_data)]
+
+
+def _split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | None]]:
+    """scan --data 값들을 로컬 데이터 경로와 허브 데이터셋으로 가른다. 허브 데이터셋은 hf://datasets/<id>[@<리비전>] 이다.
+    돌려주는 것: (로컬 경로 목록, 허브 데이터셋 {id: 리비전}). 리비전을 안 주면 None 이다.
+    같은 id 를 같은 리비전으로 두 번 주면 한 번으로 친다.
     hf:// 로 시작하는데 데이터셋 저장소 하나를 가리키지 않거나, 같은 id 를 다른 리비전으로 주면 ValueError."""
-    local: list[str] = []
-    given: dict[str, str | None] = {}
+    local: list[str] = []                                         # 로컬 데이터 경로
+    hub_data: dict[str, str | None] = {}                          # 허브 데이터셋 {id: 리비전}
     for value in values:
-        if not value.startswith("hf://"):
+        if not value.startswith("hf://"):                         # hf:// 로 시작하지 않으면 로컬 경로다
             local.append(value)
             continue
-        hf_id, at, revision = value.removeprefix(HF_DATA_ARG).partition("@")
+        hf_id, at, revision = value.removeprefix(HF_DATA_ARG).partition("@")     # hf://datasets/ 를 떼고 @ 앞뒤로 id 와 리비전을 가른다
         hf_id = hf_id.rstrip("/")
+        # 꼴 확인: hf://datasets/ 로 시작하는가, id 꼴이 맞는가 (owner/name 또는 name), @ 뒤 리비전 꼴이 맞는가
         if not value.startswith(HF_DATA_ARG) or not HF_ID.match(hf_id) or (at and not _HF_REVISION.match(revision)):
             raise ValueError(f"--data {value}: not a Hugging Face dataset, use hf://datasets/<owner>/<name>[@<revision>]")
-        if hf_id in given and given[hf_id] != (revision or None):
-            raise ValueError(f"--data {hf_id}: given with two revisions ({given[hf_id] or 'latest'}, {revision or 'latest'})")
-        given[hf_id] = revision or None
-    return local, given
+        if hf_id in hub_data and hub_data[hf_id] != (revision or None):   # 같은 id 를 다른 리비전으로 또 줬다
+            raise ValueError(f"--data {hf_id}: given with two revisions ({hub_data[hf_id] or 'latest'}, {revision or 'latest'})")
+        hub_data[hf_id] = revision or None
+    return local, hub_data
 
 
 def _hub_data_arg(hf_id: str, revision: str | None = None) -> str:
@@ -250,17 +282,17 @@ def _hub_data_arg(hf_id: str, revision: str | None = None) -> str:
     return HF_DATA_ARG + hf_id + (f"@{revision}" if revision else "")
 
 
-def missing_revisions(given: dict[str, str | None]) -> list[tuple[str, str]]:
+def _missing_revisions(hub_data: dict[str, str | None]) -> list[tuple[str, str]]:
     """--data 로 리비전을 준 허브 데이터셋 가운데, 저장소는 있는데 그 리비전이 없다고 허브가 답한(404) 것의 (--data 표기, 허브의 오류 문구).
-    scan 이 도구를 돌리기 전에 불러 입력 실수로 멈춘다. 허브에는 common/hub.py 로 묻는다. 저장소가 없거나 비공개라 401 이거나
+    check_data_args 가 불러 입력 실수로 멈춘다. 허브에는 common/hub.py 로 묻는다. 저장소가 없거나 비공개라 401 이거나
     허브에 닿지 않으면 판단하지 않는다 (스캔은 이름과 리비전을 남기고 경고한다)."""
-    pinned = sorted((hf_id, revision) for hf_id, revision in given.items() if revision)
-    if not pinned or not hub.hf_reachable():
+    pinned = sorted((hf_id, revision) for hf_id, revision in hub_data.items() if revision)   # 리비전을 준 것만 본다
+    if not pinned or not hub.hf_reachable():                      # 볼 것이 없거나 허브에 닿지 않으면 판단하지 않는다
         return []
     out: list[tuple[str, str]] = []
     for hf_id, revision in pinned:
-        error = hub.fetch_revision_error(hf_id, revision)
-        if error and error[0] == 404:
+        error = hub.fetch_revision_error(hf_id, revision)         # 허브에 그 리비전을 묻는다. HTTP 오류면 (상태 번호, 오류 문구), 아니면 None
+        if error and error[0] == 404:                             # 404 만 리비전이 없는 것으로 친다 (401·그 밖의 오류는 넘어간다)
             out.append((_hub_data_arg(hf_id, revision), error[1]))
     return out
 
@@ -273,7 +305,7 @@ def _new_hf_component(hf_id: str) -> dict:
     if group:
         comp["group"] = group
     comp["name"] = name
-    comp["bom-ref"] = comp["purl"] = HF_DATASETS_PURL + hf_id
+    comp["bom-ref"] = comp["purl"] = HF_DATASET_PURL_PREFIX + hf_id
     comp["data"] = [{"type": "dataset", "name": hf_id, "contents": {"url": _hub_url(hf_id)}}]
     return comp
 
@@ -342,7 +374,7 @@ def _parse_python(path: Path) -> list[tuple[str, str | None]]:
 
 # ── 허브 모델 카드 ────────────────────────────────────────────────────────────
 
-def _datasets_from_model_cards(merged: dict, hub_models: list[tuple[dict, str]], by_hf_id: dict[str, dict],
+def _datasets_from_model_cards(doc: dict, hub_models: list[tuple[dict, str]], by_hf_id: dict[str, dict],
                                infos: dict | None = None, facts: Facts | None = None) -> None:
     """허브 모델마다 모델 카드의 데이터셋을 데이터셋 컴포넌트로 만들어 잇는다 (_link_model_datasets). 모델 카드는 infos
     (M-BOM 보강이 받아 둔 Hub API 응답)에서 읽고, infos 가 없으면 허브에서 받는다. 모델 카드를 못 읽었거나 데이터셋이 없는
@@ -352,10 +384,10 @@ def _datasets_from_model_cards(merged: dict, hub_models: list[tuple[dict, str]],
         card = (info or {}).get("cardData")
         ids = _model_card_dataset_ids(card, model_id)
         if ids:
-            _link_model_datasets(merged, model, ids, by_hf_id, facts=facts, roles=_model_card_dataset_roles(card))
+            _link_model_datasets(doc, model, ids, by_hf_id, facts=facts, roles=_model_card_dataset_roles(card))
 
 
-def _datasets_from_local_model_cards(merged: dict, root: Path, by_hf_id: dict[str, dict], facts: Facts | None = None) -> None:
+def _datasets_from_local_model_cards(doc: dict, root: Path, by_hf_id: dict[str, dict], facts: Facts | None = None) -> None:
     """로컬 모델 폴더의 README.md YAML 헤더에서 datasets(학습)와 model-index 결과의 평가 데이터셋(dataset.type)을 읽어 허브 모델
     카드와 같게 잇는다. 읽을 README 는 cdxgen 이 모델 컴포넌트에 남긴 evidence 에서 온다. cdxgen 은 datasets: 를 데이터셋
     컴포넌트로 만들어 의존 관계는 다 잇지만 modelCard 의 datasets 에는 마지막 ref 하나만 남기고, 평가 데이터셋은 표시
@@ -364,7 +396,7 @@ def _datasets_from_local_model_cards(merged: dict, root: Path, by_hf_id: dict[st
         root_resolved = root.resolve()
     except OSError:
         return
-    for model in [c for c in merged["components"] if c.get("type") == MODEL_TYPE]:
+    for model in [c for c in doc["components"] if c.get("type") == MODEL_TYPE]:
         for path in _card_files(model, root, root_resolved):
             rel = relative_path(path, root)
             card = _read_card_header(path, rel)
@@ -373,21 +405,21 @@ def _datasets_from_local_model_cards(merged: dict, root: Path, by_hf_id: dict[st
                 continue
             shown = {d["name"] for d in _model_index_datasets(card)
                      if isinstance(d.get("name"), str) and isinstance(d.get("type"), str) and d["type"].strip() in ids}
-            _link_model_datasets(merged, model, ids, by_hf_id, shown, location=rel, facts=facts, roles=_model_card_dataset_roles(card))
+            _link_model_datasets(doc, model, ids, by_hf_id, shown, location=rel, facts=facts, roles=_model_card_dataset_roles(card))
 
 
-def _datasets_named_by_models(merged: dict, by_hf_id: dict[str, dict], facts: Facts | None = None) -> None:
+def _datasets_named_by_models(doc: dict, by_hf_id: dict[str, dict], facts: Facts | None = None) -> None:
     """모델카드 datasets 에 ref 없이 이름만 적힌 owner/name 꼴의 허브 id 를 데이터셋 컴포넌트로 잇는다. cdxgen 은 GGUF 헤더의
     general.datasets 를 이렇게 적는다 (contents.url 에도 id 를 그대로 둔다). 모델 파일 위치를 데이터셋의 evidence 로 더한다.
     general.datasets 는 학습 데이터셋이라 역할은 training 이다."""
-    for model in [c for c in merged["components"] if c.get("type") == MODEL_TYPE]:
+    for model in [c for c in doc["components"] if c.get("type") == MODEL_TYPE]:
         entries = ((model.get("modelCard") or {}).get("modelParameters") or {}).get("datasets") or []
         ids = _unique(e["name"].strip() for e in entries if isinstance(e, dict) and not e.get("ref") and isinstance(e.get("name"), str)
                       and "/" in e["name"] and _looks_like_hub_id(e["name"].strip()))
         if ids:
             location = next((o.get("location") for o in (model.get("evidence") or {}).get("occurrences") or []
                              if isinstance(o, dict) and isinstance(o.get("location"), str)), None)
-            _link_model_datasets(merged, model, ids, by_hf_id, location=location, facts=facts, roles={i: {"training"} for i in ids})
+            _link_model_datasets(doc, model, ids, by_hf_id, location=location, facts=facts, roles={i: {"training"} for i in ids})
 
 
 def _card_files(model: dict, root: Path, root_resolved: Path) -> list[Path]:
@@ -417,14 +449,14 @@ def _read_card_header(path: Path, rel: str) -> dict | None:
     return card if isinstance(card, dict) else None
 
 
-def _link_model_datasets(merged: dict, model: dict, ids: list[str], by_hf_id: dict[str, dict],
+def _link_model_datasets(doc: dict, model: dict, ids: list[str], by_hf_id: dict[str, dict],
                          shown: Iterable[str] = (), location: str | None = None,
                          facts: Facts | None = None, roles: dict[str, set[str]] | None = None) -> None:
     """ids 마다 데이터셋 컴포넌트를 찾거나 만들어, 모델카드 modelParameters.datasets 에 ref 로 적고 모델이 dependsOn 한다.
     같은 데이터셋을 이름만 적은 항목(이름이 id 이거나 shown 에 든 표시 이름)은 ref 로 바뀐다. location 은 데이터셋을 적은
     파일이라 데이터셋 컴포넌트의 evidence 에 더한다. 루트는 잇지 않는다. roles 는 id → 역할(training·evaluation)이고
     facts 가 있으면 (모델, 데이터셋) 쌍의 역할로 적는다."""
-    components = merged["components"]
+    components = doc["components"]
     refs: list[str] = []
     for hf_id in ids:
         comp = by_hf_id.get(hf_id)
@@ -441,7 +473,7 @@ def _link_model_datasets(merged: dict, model: dict, ids: list[str], by_hf_id: di
         if facts is not None:
             for role in sorted((roles or {}).get(hf_id, ())):
                 facts.add_role(model["bom-ref"], comp["bom-ref"], role)
-    _depend(merged, model["bom-ref"], refs)
+    _depend(doc, model["bom-ref"], refs)
     params = model.setdefault("modelCard", {}).setdefault("modelParameters", {})
     named = set(ids) | set(shown)
     kept = [e for e in params.get("datasets") or []
@@ -1123,15 +1155,15 @@ def _number(v) -> str:
 
 # ── Hugging Face 허브 ────────────────────────────────────────────────────────
 
-def _fill_from_hub(merged: dict, by_hf_id: dict[str, dict], facts: Facts | None = None,
-                   revisions: dict[str, str] | None = None, given: Iterable[str] = ()) -> list[str]:
+def _fill_from_hub(doc: dict, by_hf_id: dict[str, dict], facts: Facts | None = None,
+                   revisions: dict[str, str] | None = None, hub_data: Iterable[str] = ()) -> list[str]:
     """허브 응답으로 채우고, 같은 데이터셋을 다른 id 로 부른 컴포넌트는 정식 id 의 컴포넌트 하나로 모은다.
     revisions 는 id → 물을 리비전(--data 나 코드의 revision=)이다. 리비전이 있는 것은 그 리비전으로 묻고, 그 응답이 앞선 조회보다
     우선해 정식 id 의 응답이 된다 (version 은 응답의 전체 커밋 해시). 조회가 안 되면 리비전을 version 으로 남긴다.
     datasets-server 는 최신 리비전만 보므로 리비전이 최신이 아니면 /size·/statistics 는 묻지 않는다.
-    given 은 --data 로 준 id 들이고, 돌려주는 것은 그 가운데 조회가 안 된 id 들. 허브에 닿는지는 부르는 쪽(discover_datasets)이 먼저 본다."""
+    hub_data 는 --data 로 준 id 들이고, 돌려주는 것은 그 가운데 조회가 안 된 id 들. 허브에 닿는지는 부르는 쪽(discover_datasets)이 먼저 본다."""
     revisions = revisions or {}
-    given = set(given)
+    hub_data = set(hub_data)
     info_by_canonical: dict[str, dict] = {}
     pinned: dict[str, str] = {}                    # 정식 id → 응답을 받은 리비전
     members: dict[str, list[str]] = {}             # 정식 id → 그것을 부른 id 들 (정렬 순서)
@@ -1153,7 +1185,7 @@ def _fill_from_hub(merged: dict, by_hf_id: dict[str, dict], facts: Facts | None 
         else:
             if revision and not by_hf_id[hf_id].get("version"):
                 by_hf_id[hf_id]["version"] = revision
-            if hf_id in given:
+            if hf_id in hub_data:
                 unresolved.append(hf_id)
         members.setdefault(canonical, []).append(hf_id)
 
@@ -1162,13 +1194,13 @@ def _fill_from_hub(merged: dict, by_hf_id: dict[str, dict], facts: Facts | None 
         comp = by_hf_id[survivor_id]
         for other in ids:
             if other != survivor_id:
-                _absorb(merged, comp, by_hf_id[other], facts)
+                _absorb(doc, comp, by_hf_id[other], facts)
                 detail(f"[dataset] {other}: merged into {canonical}, same dataset")
         if survivor_id != canonical:
-            _rename(merged, comp, survivor_id, canonical, facts)
+            _rename(doc, comp, survivor_id, canonical, facts)
             detail(f"[dataset] {survivor_id}: renamed to {canonical} (canonical id)")
         elif (m := HF_DATASET_PURL.match(comp.get("purl") or "")) is None or m["id"].strip("/") != canonical:
-            _rename(merged, comp, survivor_id, canonical, facts)   # cdxgen 이 purl 없이 만든 것도 purl·bom-ref 를 정식 id 로 맞춘다
+            _rename(doc, comp, survivor_id, canonical, facts)   # cdxgen 이 purl 없이 만든 것도 purl·bom-ref 를 정식 id 로 맞춘다
         info = info_by_canonical.get(canonical)
         if info:
             revision = pinned.get(canonical)
@@ -1231,7 +1263,7 @@ def _canonical_id(hf_id: str, info: dict | None) -> str:
     return cid if cid and HF_ID.match(cid) else hf_id
 
 
-def _absorb(merged: dict, survivor: dict, loser: dict, facts: Facts | None = None) -> None:
+def _absorb(doc: dict, survivor: dict, loser: dict, facts: Facts | None = None) -> None:
     """loser 를 survivor 에 합치고 문서에서 뺀다. survivor 에 없는 값만 채우고 properties·externalReferences·evidence.occurrences 는 합친다."""
     occurrences = (loser.get("evidence") or {}).get("occurrences") or []
     fill_missing(survivor, {k: v for k, v in loser.items() if k not in ("bom-ref", "purl", "evidence")})
@@ -1240,11 +1272,11 @@ def _absorb(merged: dict, survivor: dict, loser: dict, facts: Facts | None = Non
         known = {o.get("location") for o in target}
         target.extend(o for o in occurrences if o.get("location") not in known)
         target.sort(key=lambda o: o.get("location") or "")
-    merged["components"] = [c for c in merged["components"] if c is not loser]
-    _repoint(merged, loser["bom-ref"], survivor["bom-ref"], facts)
+    doc["components"] = [c for c in doc["components"] if c is not loser]
+    _repoint(doc, loser["bom-ref"], survivor["bom-ref"], facts)
 
 
-def _rename(merged: dict, comp: dict, old_id: str, new_id: str, facts: Facts | None = None) -> None:
+def _rename(doc: dict, comp: dict, old_id: str, new_id: str, facts: Facts | None = None) -> None:
     """컴포넌트의 id 를 정식 id 로. purl·bom-ref 는 pkg:huggingface/datasets/<id>, group/name 은 owner/name,
     data[].name 은 id 로, data[].contents.url 과 externalReferences 의 허브 주소(cdxgen 이 이름만 있는 id 로 만든
     datasets/datasets/<이름> 포함)는 정식 id 의 주소로 바꾼다. data[] 에 데이터셋 항목이 없으면(코드의 링크로 cdxgen 이 만든 것) 만든다.
@@ -1256,7 +1288,7 @@ def _rename(merged: dict, comp: dict, old_id: str, new_id: str, facts: Facts | N
     else:
         comp.pop("group", None)
     comp["name"] = name
-    comp["bom-ref"] = comp["purl"] = HF_DATASETS_PURL + new_id
+    comp["bom-ref"] = comp["purl"] = HF_DATASET_PURL_PREFIX + new_id
     old_ids = {old_id, f"datasets/{old_id}", new_id}
     for d in comp.get("data") or []:
         if d.get("name") in old_ids:
@@ -1275,19 +1307,19 @@ def _rename(merged: dict, comp: dict, old_id: str, new_id: str, facts: Facts | N
             refs.append(r)
     if refs:
         comp["externalReferences"] = refs
-    _repoint(merged, old_ref, comp["bom-ref"], facts)
+    _repoint(doc, old_ref, comp["bom-ref"], facts)
 
 
-def _repoint(merged: dict, old: str, new: str, facts: Facts | None = None) -> None:
+def _repoint(doc: dict, old: str, new: str, facts: Facts | None = None) -> None:
     """bom-ref old 를 가리키던 곳(dependencies[] 의 ref·dependsOn, modelCard.modelParameters.datasets[].ref)을 new 로 돌린다.
     그 결과 같은 ref 가 된 관계 행과 modelCard 항목은 하나로 합친다. facts 의 역할·시각도 따라간다."""
     if old == new:
         return
     if facts is not None:
         facts.repoint(old, new)
-    if merged.get("dependencies"):
+    if doc.get("dependencies"):
         rows: dict[str, dict] = {}
-        for row in merged["dependencies"]:
+        for row in doc["dependencies"]:
             if row.get("ref") == old:
                 row["ref"] = new
             targets = row.get("dependsOn") or []
@@ -1298,8 +1330,8 @@ def _repoint(merged: dict, old: str, new: str, facts: Facts | None = None) -> No
                 rows[ref]["dependsOn"] = sorted(set(rows[ref].get("dependsOn") or []) | set(row.get("dependsOn") or []))
             else:
                 rows[ref] = row
-        merged["dependencies"] = list(rows.values())
-    for comp in merged.get("components") or []:
+        doc["dependencies"] = list(rows.values())
+    for comp in doc.get("components") or []:
         params = (comp.get("modelCard") or {}).get("modelParameters") or {}
         entries = params.get("datasets")
         if not entries:
@@ -1471,16 +1503,16 @@ def _internal_properties(facts: dict) -> list[dict]:
 
 # ── 관계 ─────────────────────────────────────────────────────────────────────
 
-def _link_from_root(merged: dict, refs: list[str]) -> None:
+def _link_from_root(doc: dict, refs: list[str]) -> None:
     """루트(metadata.component)가 새 데이터셋 컴포넌트에 의존한다. 루트가 없으면 아무것도 하지 않는다."""
-    root_ref = ((merged.get("metadata") or {}).get("component") or {}).get("bom-ref")
+    root_ref = ((doc.get("metadata") or {}).get("component") or {}).get("bom-ref")
     if root_ref:
-        _depend(merged, root_ref, refs, first=True)
+        _depend(doc, root_ref, refs, first=True)
 
 
-def _depend(merged: dict, ref: str, targets: list[str], first: bool = False) -> None:
+def _depend(doc: dict, ref: str, targets: list[str], first: bool = False) -> None:
     """ref 가 targets 에 의존한다. 행이 없으면 만든다 (루트 행은 맨 앞에, 나머지는 맨 뒤에)."""
-    deps: list[dict] = merged.setdefault("dependencies", [])
+    deps: list[dict] = doc.setdefault("dependencies", [])
     row = next((d for d in deps if d.get("ref") == ref), None)
     if row is None:
         row = {"ref": ref, "dependsOn": []}

@@ -22,11 +22,10 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote
 
 from ..utils.exceptions import RunnerError
-from .common.component import MODEL_TYPE
+from .common.component import CDX_SPEC_VERSION, MODEL_TYPE
 from .common.licenses import license_entry
 from .common.proc import load_json_file, run
 
-SPEC_VERSION = "1.7"
 MODELFILE_FORMAT = "modelfile"
 MODELFILE_LIMIT = 1024 ** 2                       # 이보다 큰 Modelfile 은 읽지 않는다
 _DOUBLE_ENCODED = re.compile(r"%25(?=[0-9A-Fa-f]{2})")
@@ -40,7 +39,7 @@ def run_cdxgen(target: str, workdir: Path, install_deps: bool = False) -> dict:
         "cdxgen",
         str(root),
         "-t", "ai",
-        "--spec-version", SPEC_VERSION,
+        "--spec-version", CDX_SPEC_VERSION,
         "-o", str(out),
     ]
     if not install_deps:

@@ -64,13 +64,13 @@ _JS_IMPORTS = (
 )
 
 
-def discover_services(merged: dict, target: str) -> dict:
+def discover_services(doc: dict, target: str) -> dict:
     """머리 설명대로 services[] 와 그 관계를 고친다. 서비스도 SDK import 도 없으면 문서는 그대로다."""
-    services = merged.get("services") or []
+    services = doc.get("services") or []
     root = Path(target)
     imported = _sdk_imports(root) if root.is_dir() else {}
     if not services and not imported:
-        return merged
+        return doc
     kept, dropped = [], set()
     for service in services:
         provider = service.get("group") or (service.get("provider") or {}).get("name")
@@ -84,9 +84,9 @@ def discover_services(merged: dict, target: str) -> dict:
         if provider in imported and provider not in have:
             kept.append(_new_service(provider))
             detail(f"[service] {SERVICE_NAME[provider]}: added, SDK imported in {', '.join(imported[provider])}")
-    merged["services"] = kept
-    _fix_relations(merged, dropped, {s.get("bom-ref"): s.get("name") for s in kept})
-    return merged
+    doc["services"] = kept
+    _fix_relations(doc, dropped, {s.get("bom-ref"): s.get("name") for s in kept})
+    return doc
 
 
 def _sdk_imports(root: Path) -> dict[str, list[str]]:
@@ -158,11 +158,11 @@ def _new_service(provider: str) -> dict:
             "provider": {"name": provider}, "tags": ["ai", provider]}
 
 
-def _fix_relations(merged: dict, dropped: set[str], kept: dict[str, str]) -> None:
+def _fix_relations(doc: dict, dropped: set[str], kept: dict[str, str]) -> None:
     """뺀 서비스의 행과 그 서비스로 가는 관계를 지우고, 남긴 서비스에서 허브 모델로 가는 관계를 지운다."""
-    hub = {c.get("bom-ref"): model_id for c in _walk(merged.get("components") or []) if (model_id := hub_model_id(c))}
+    hub = {c.get("bom-ref"): model_id for c in _walk(doc.get("components") or []) if (model_id := hub_model_id(c))}
     rows = []
-    for row in merged.get("dependencies") or []:
+    for row in doc.get("dependencies") or []:
         ref = row.get("ref")
         if ref in dropped:
             continue
@@ -173,8 +173,8 @@ def _fix_relations(merged: dict, dropped: set[str], kept: dict[str, str]) -> Non
                     detail(f"[service] {kept[ref]}: dependency on hub model {hub[t]} dropped, hub models run locally")
             targets = [t for t in targets if t not in hub]
         rows.append({**row, "dependsOn": targets} if "dependsOn" in row else row)
-    if "dependencies" in merged:
-        merged["dependencies"] = rows
+    if "dependencies" in doc:
+        doc["dependencies"] = rows
 
 
 def _walk(components):

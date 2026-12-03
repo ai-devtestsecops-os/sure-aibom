@@ -1,0 +1,31 @@
+# PR 을 열거나 PR 브랜치에 푸시할 때, 그리고 main 에 푸시될 때 pytest 를 돌린다.
+# 도구(syft, cdxgen)는 environment.yml 의 버전 그대로 conda 로 설치해, 스캔 테스트(test_scan.py, test_fields.py)까지 돈다.
+# OWASP aibom-generator 는 설치하지 않는다. 그 테스트 둘은 실제 허브에 묻는 것이라 건너뛴다.
+name: test
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}       # conda 환경이 켜진 셸에서 돌린다
+    steps:
+      - uses: actions/checkout@v4
+      # 받은 conda 패키지를 저장해 두고 다음에 꺼내 쓴다. environment.yml 이 바뀌면 이름이 바뀌어 새로 받는다
+      - uses: actions/cache@v4
+        with:
+          path: ~/conda_pkgs_dir
+          key: conda-${{ runner.os }}-${{ hashFiles('environment.yml') }}
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: sure-aibom
+          use-only-tar-bz2: true
+      - run: pip install -e ".[dev]"
+      - run: syft version && cdxgen --version
+      - run: pytest -rs           # 건너뛴 테스트와 그 이유도 찍는다

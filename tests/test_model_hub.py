@@ -9,7 +9,7 @@ import pytest
 
 import sure_aibom.engine.common.hub as hub_api     # 이름 hub 는 아래의 Hub API 응답 fixture 가 쓴다
 from sure_aibom.engine.common.component import _hf_id_of, hub_model_id
-from sure_aibom.engine.model import _apply_model_info, _performance_metrics, enrich_hub_models
+from sure_aibom.engine.model import _apply_model_info, _performance_metrics, enrich_hub_models, hub_text
 from sure_aibom.utils.facts import Facts
 
 # 허브 조회는 시험마다 hub_api 모듈의 함수를 바꿔 끼운다 (model.py 가 그 모듈을 거쳐 부른다).
@@ -80,7 +80,7 @@ def test_nothing_to_enrich_is_left_alone(logs):
     report: dict = {}
     assert json.dumps(enrich_hub_models(doc, report=report)) == before
     assert any("no hub model components" in m for m in logs)
-    assert report["hub_skipped"] == "no Hugging Face models"
+    assert report["hub_skipped"] == "no Hugging Face models" and hub_text(report) == "skipped: no Hugging Face models"
 
 
 def test_offline_skips_without_fetching_anything(monkeypatch):
@@ -90,7 +90,7 @@ def test_offline_skips_without_fetching_anything(monkeypatch):
     before = json.dumps(doc)
     report: dict = {}
     assert json.dumps(enrich_hub_models(doc, report=report)) == before
-    assert report["hub_skipped"] == "huggingface.co unreachable"
+    assert report["hub_skipped"] == "huggingface.co unreachable" and hub_text(report) == "skipped: huggingface.co unreachable"
     assert report["hub_reachable"] is False and report["model_infos"] == {}
 
 
@@ -107,7 +107,7 @@ def test_hub_api_response_fills_the_empty_fields(hub):
     report: dict = {}
     facts = Facts()
     comp = enrich_hub_models(doc_of(bert_component()), report=report, model_infos={HF_ID: hub}, facts=facts)["components"][0]
-    assert (report["hub"], report["hub_missing"]) == (1, [])
+    assert (report["hub"], report["hub_missing"]) == (1, []) and hub_text(report) == "1 hub model"
     assert facts.times == {comp["bom-ref"]: {"releaseTime": "2024-02-19T11:06:12Z"}}     # lastModified 는 문서가 아니라 facts 에
     assert comp["version"] == "86b5e0934494bd15c9632b12f734a8a67f723594"
     assert comp["licenses"] == [{"license": {"id": "Apache-2.0"}}] and comp["supplier"] == {"name": "google-bert"}
@@ -138,6 +138,7 @@ def test_hub_models_without_a_response_are_reported(hub):
     doc = doc_of(bert_component(), {"bom-ref": other, "type": "machine-learning-model", "name": "private", "purl": other})
     out = enrich_hub_models(doc, report=report, model_infos={HF_ID: hub, "acme/private": None})
     assert (report["models"], report["hub"], report["hub_missing"]) == (2, 1, ["acme/private"])
+    assert hub_text(report) == "1 of 2 hub models (1 without hub info)"                 # 단계 줄에 적히는 글
     assert set(out["components"][1]) == {"bom-ref", "type", "name", "purl"}
 
 

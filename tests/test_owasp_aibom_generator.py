@@ -10,7 +10,8 @@ import pytest
 
 import sure_aibom.engine.owasp_aibom_generator as owasp_aibom_generator
 import sure_aibom.engine.common.hub as hub_api
-from sure_aibom.engine.owasp_aibom_generator import OWASP_SOURCES, _run_owasp_aibom_generator, _skip_reason, enrich_with_owasp_aibom_generator   # 바꿔 끼우기 전의 진짜 함수
+from sure_aibom.engine.owasp_aibom_generator import (OWASP_SOURCES, _run_owasp_aibom_generator, _skip_reason,   # 바꿔 끼우기 전의 진짜 함수
+                                                     enrich_with_owasp_aibom_generator, owasp_text)
 from sure_aibom.engine.form import regulate
 from sure_aibom.engine.model import enrich_hub_models
 from sure_aibom.utils.exceptions import RunnerError
@@ -52,7 +53,7 @@ def test_nothing_to_enrich_is_left_alone(monkeypatch):
     before = json.dumps(doc)
     report: dict = {}
     assert json.dumps(enrich_with_owasp_aibom_generator(doc, WORKDIR, report=report)) == before
-    assert report["skipped"] == "no Hugging Face models"
+    assert report["skipped"] == "no Hugging Face models" and owasp_text(report) == "skipped: no Hugging Face models"
 
 
 def test_offline_skips_without_running_anything(monkeypatch, logs):
@@ -99,6 +100,7 @@ def test_report_carries_the_first_line_of_each_failure(monkeypatch):
     assert (report["models"], report["enriched"], sorted(report["failed"])) == (2, 0, ["acme/other", HF_ID])
     assert report["errors"] == {HF_ID: "no model component in the aibom-generator output",
                                 "acme/other": "aibom-generator exited with 1 for acme/other"}
+    assert owasp_text(report) == "0 of 2 hub models (2 failed)"                         # 단계 줄에 적히는 글
 
 
 def test_a_missing_working_directory_is_not_reported_as_a_missing_program():
@@ -139,7 +141,7 @@ def test_only_regulation_sources_are_taken_from_owasp(monkeypatch, owasp):
     report: dict = {}
     out = enrich_with_owasp_aibom_generator(doc_of(bert_component()), WORKDIR, report=report)
     comp = out["components"][0]
-    assert calls == [HF_ID] and report["enriched"] == 1
+    assert calls == [HF_ID] and report["enriched"] == 1 and owasp_text(report) == "1 hub model"
     props = card_props(comp)
     assert set(props) == KEPT and KEPT <= OWASP_SOURCES
     assert props["safetensors_total_parameters"] == "110106428"

@@ -3,7 +3,8 @@
     CycloneDX   "1.7" 공식 CycloneDX 1.7 (properties 형) · "v0.6" aibom-v0.6 CycloneDX (typed 형)      draft-07
     SPDX        "3.0.1" 공식 SPDX 3.0.1 · "v0.6" aibom-v0.6 SPDX (aibom_* 속성)                        2020-12
 
-스키마는 engine/common/schemas/ 에 있다. 자동으로 다른 스키마를 시도하지 않는다 — spec 이 형식에 맞지 않으면 schema_for 가 None 이다."""
+스키마는 engine/common/schemas/ 에 있고, 쌍마다 어느 파일인지는 utils/formats.py 의 표에 적혀 있다.
+자동으로 다른 스키마를 시도하지 않는다 — spec 이 그 형식의 것이 아니면 _schema_for 가 None 이다."""
 from __future__ import annotations
 
 import json
@@ -15,18 +16,12 @@ import jsonschema
 from jsonschema.exceptions import best_match
 from referencing import Registry, Resource
 
+from ..utils.formats import SPEC_BY_FORMAT
 from ..utils.log import log
 
 SCHEMA_DIR = Path(str(files("sure_aibom.engine.common") / "schemas"))   # 패키지 안. 편집 설치·wheel 설치 어디서든 같은 위치
-CDX_SCHEMA = SCHEMA_DIR / "aibom-v0.6-cyclonedx.schema.json"
-CDX_OFFICIAL = SCHEMA_DIR / "bom-1.7.schema.json"
-SPDX_SCHEMA = SCHEMA_DIR / "aibom-v0.6-spdx.schema.json"
-SPDX_OFFICIAL = SCHEMA_DIR / "spdx-3.0.1.schema.json"
-CDX_SCHEMA_BY_SPEC = {"1.7": CDX_OFFICIAL, "v0.6": CDX_SCHEMA}
-SPDX_SCHEMA_BY_SPEC = {"3.0.1": SPDX_OFFICIAL, "v0.6": SPDX_SCHEMA}
-SCHEMA_BY_FORMAT = {"cyclonedx": CDX_SCHEMA_BY_SPEC, "spdx": SPDX_SCHEMA_BY_SPEC}
-CDX_SCHEMAS = ("bom-1.7.schema.json", "aibom-v0.6-cyclonedx.schema.json", "cryptography-defs.schema.json", "jsf-0.82.schema.json",
-               "spdx.schema.json")                         # CycloneDX 스키마가 $ref 로 서로 가리키는 파일들
+# CycloneDX 스키마 둘(utils/formats.py 의 표)이 $ref 로 가리키는 파일들. 검증할 때 그 둘과 함께 읽어 둔다
+CDX_REFERENCED_SCHEMAS = ("cryptography-defs.schema.json", "jsf-0.82.schema.json", "spdx.schema.json")
 
 
 def detect_format(doc: dict) -> str | None:
@@ -40,40 +35,43 @@ def detect_format(doc: dict) -> str | None:
     return None
 
 
-def schema_for(fmt: str, spec: str) -> Path | None:
-    """형식과 spec 에 맞는 스키마 파일. spec 이 그 형식의 것이 아니면 None."""
-    return SCHEMA_BY_FORMAT.get(fmt, {}).get(spec)
-
-
 def validate_doc(doc: dict, fmt: str, spec: str) -> bool:
-    """형식에 맞는 검사기로 넘긴다. schema_for(fmt, spec) 가 None 이면 ValueError."""
-    if schema_for(fmt, spec) is None:
+    """형식에 맞는 검사기로 넘긴다. spec 이 그 형식의 것이 아니면 ValueError."""
+    if _schema_for(fmt, spec) is None:
         raise ValueError(f"{spec} 은 {fmt} 의 스키마가 아니다")
     return (_validate_cdx if fmt == "cyclonedx" else _validate_spdx)(doc, spec)
+
+
+def _schema_for(fmt: str, spec: str) -> Path | None:
+    """형식과 spec 에 맞는 스키마 파일. 파일 이름은 utils/formats.py 의 표에서 읽는다. spec 이 그 형식의 것이 아니면 None."""
+    row = SPEC_BY_FORMAT.get(fmt, {}).get(spec)
+    return SCHEMA_DIR / row.schema if row else None
 
 
 def _validate_cdx(doc: dict, spec: str) -> bool:
     """CycloneDX 문서를 spec 이 고른 스키마 하나로만 검사한다. "1.7" 은 공식 CycloneDX 1.7 (properties 형),
     "v0.6" 은 aibom-v0.6 CycloneDX 스키마 (typed 형). 자동으로 다른 쪽을 시도하지 않는다."""
-    if spec not in CDX_SCHEMA_BY_SPEC:
-        raise ValueError(f"spec 은 {tuple(CDX_SCHEMA_BY_SPEC)} 중 하나여야 한다: {spec!r}")
-    errors = _cdx_errors(doc, CDX_SCHEMA_BY_SPEC[spec])
+    schema = _schema_for("cyclonedx", spec)
+    if schema is None:
+        raise ValueError(f"spec 은 {tuple(SPEC_BY_FORMAT['cyclonedx'])} 중 하나여야 한다: {spec!r}")
+    errors = _cdx_errors(doc, schema)
     _report(errors)
     return not errors
 
 
 def _validate_spdx(doc: dict, spec: str) -> bool:
     """SPDX 3.0.1 JSON-LD 문서를 spec 이 고른 스키마 하나로만 검사한다. "3.0.1" 은 공식 스키마, "v0.6" 은 aibom-v0.6 SPDX 스키마."""
-    if spec not in SPDX_SCHEMA_BY_SPEC:
-        raise ValueError(f"spec 은 {tuple(SPDX_SCHEMA_BY_SPEC)} 중 하나여야 한다: {spec!r}")
-    errors = _spdx_errors(doc, SPDX_SCHEMA_BY_SPEC[spec])
+    schema = _schema_for("spdx", spec)
+    if schema is None:
+        raise ValueError(f"spec 은 {tuple(SPEC_BY_FORMAT['spdx'])} 중 하나여야 한다: {spec!r}")
+    errors = _spdx_errors(doc, schema)
     _report(errors)
     return not errors
 
 
 def _cdx_errors(doc: dict, schema_path: Path) -> list[str]:
     registry = Registry()
-    for name in CDX_SCHEMAS:
+    for name in (*(row.schema for row in SPEC_BY_FORMAT["cyclonedx"].values()), *CDX_REFERENCED_SCHEMAS):
         schema = _load(SCHEMA_DIR / name)
         uri = schema.get("$id") or name
         registry = registry.with_resource(uri, Resource.from_contents(schema))

@@ -6,7 +6,7 @@ import json
 import pytest
 
 from sure_aibom.engine.spdx import convert_spdx
-from sure_aibom.engine.validation import _validate_spdx, detect_format, schema_for, validate_doc
+from sure_aibom.engine.validation import _schema_for, _validate_spdx, detect_format, validate_doc
 from sure_aibom.utils.facts import Facts
 
 NS = "urn:uuid:3b1f6c2e-8a4d-4c1e-9f7a-0d2b5e6a7c91"
@@ -315,8 +315,8 @@ def test_convert_rejects_an_unknown_spec():
 def test_validate_detects_the_format_and_refuses_a_spec_of_the_other_format(logs):
     cdx, spdx = doc_of(), convert_spdx(doc_of(), "3.0.1")
     assert (detect_format(cdx), detect_format(spdx), detect_format({"x": 1})) == ("cyclonedx", "spdx", None)
-    assert schema_for("cyclonedx", "3.0.1") is None and schema_for("spdx", "1.7") is None
-    assert schema_for("cyclonedx", "v0.6") is not None and schema_for("spdx", "v0.6") is not None
+    assert _schema_for("cyclonedx", "3.0.1") is None and _schema_for("spdx", "1.7") is None
+    assert _schema_for("cyclonedx", "v0.6") is not None and _schema_for("spdx", "v0.6") is not None
     assert validate_doc(spdx, "spdx", "3.0.1")
     with pytest.raises(ValueError):
         validate_doc(spdx, "spdx", "1.7")

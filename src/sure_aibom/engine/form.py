@@ -35,7 +35,7 @@ properties 는 aibom:* 뿐이다.
 
 완성도: report 를 주면 컴포넌트마다 "채울 수 있는 규제 필드" 가운데 채운 수를 센다. 모델은 위 네 필드, 허브 데이터셋은
 위 일곱 필드, 로컬 데이터는 파일만 보고 알 수 있는 size·modality·statistics 셋이 분모다. v0.6 의 나머지 필드(sure-aibom 이
-아직 읽지 않는 것)는 세지 않는다.
+아직 읽지 않는 것)는 세지 않는다. coverage_text 가 그 report 를 단계 줄에 적을 글로 바꾼다.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ import json
 import re
 from typing import Iterable
 
-from ..utils.dataset_utils import DATA_TYPE
+from ..utils.dataset_utils import DATA_TYPE, HF_DATASET_PURL_PREFIX
 from ..utils.log import detail
 from .common.component import (HYPERPARAMETER_BY_PROPERTY, HYPERPARAMETER_JSON, INTERNAL_MODEL_PREFIX, INTERNAL_PREFIX,
                                LOCAL_DATASET_REF_PREFIX, MODEL_TYPE)
@@ -69,7 +69,6 @@ _NON_NEGATIVE_INT = re.compile(r"^\+?\d+$")
 MODEL_FIELDS = ("hyperparameters", "parameterCount", "inputs maxSize", "technicalRequirements")
 DATASET_FIELDS = ("size", "modality", "availability", "provenance", "intendedUse", "collectionProcess", "statistics")
 LOCAL_DATASET_FIELDS = ("size", "modality", "statistics")        # 나머지는 파일만 보고 알 수 없다
-HF_DATASETS_PURL = "pkg:huggingface/datasets/"
 
 
 # ── 진입점 ──────────────────────────────────────────────────────────────────
@@ -120,6 +119,15 @@ def drop_tool_properties(doc: dict) -> dict:
     return doc
 
 
+def coverage_text(report: dict) -> str:
+    """단계 줄에 적을 완성도. regulate 가 채운 report 를 읽는다. "13 of 17 filled (models 8/8, datasets 5/9)" — 채울 수 있는
+    규제 필드 가운데 채운 수. 종류별 괄호는 분모가 있는 것만."""
+    if not report.get("total"):
+        return "nothing to fill"
+    parts = [f"{kind} {report[kind]['filled']}/{report[kind]['total']}" for kind in ("models", "datasets") if report[kind]["total"]]
+    return f"{report['filled']} of {report['total']} filled ({', '.join(parts)})"
+
+
 def _coverage_report(doc: dict, form: str) -> dict:
     report = {"models": {"filled": 0, "total": 0}, "datasets": {"filled": 0, "total": 0}}
     for comp in _walk(doc.get("components") or []):
@@ -161,7 +169,7 @@ def _coverage(comp: dict, form: str) -> tuple[list[str], list[str]] | None:
 def _is_dataset(comp: dict) -> bool:
     """type=data 중 데이터셋 — data[] 에 dataset 항목이 있거나 허브 데이터셋 purl 이 있다 (cdxgen 의 apt 저장소 설정은 아니다)."""
     return any(isinstance(d, dict) and d.get("type") == "dataset" for d in comp.get("data") or []) \
-        or str(comp.get("purl") or "").startswith(HF_DATASETS_PURL)
+        or str(comp.get("purl") or "").startswith(HF_DATASET_PURL_PREFIX)
 
 
 def _walk(components: Iterable[dict]):

@@ -2,6 +2,7 @@
 
     enrich_local_models 로컬 모델. 스캔 대상 안의 모델 파일에서 규제 필드 값을 읽는다
     enrich_hub_models   허브 모델. 코드가 부르는 Hugging Face 모델을 Hub API 응답으로 보강한다
+    hub_text            허브 모델 보강의 결과를 단계 줄에 적을 글로 바꾼다
 
 M-BOM 보강에는 OWASP aibom-generator 로 하는 것도 있다. 그것은 engine/owasp_aibom_generator.py 가 맡고, service 가 이 두 함수 다음에 부른다.
 
@@ -51,6 +52,7 @@ import struct
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
+from ..utils.counts import plural
 from ..utils.dataset_utils import HF_ID
 from ..utils.facts import Facts
 from ..utils.log import detail
@@ -107,19 +109,19 @@ _READ_ERRORS = (OSError, ValueError, UnicodeDecodeError, struct.error, Recursion
 
 # ── 진입점 ──────────────────────────────────────────────────────────────────
 
-def enrich_local_models(merged: dict, target: str) -> dict:
+def enrich_local_models(doc: dict, target: str) -> dict:
     """모델 컴포넌트마다 대상 안의 모델 파일을 읽어 사실을 붙인다. 읽을 것이 없으면 문서는 바이트 단위로 그대로다."""
     root = Path(target)
     if not root.is_dir():
-        return merged
+        return doc
     try:
         root_resolved = root.resolve()
     except OSError:
-        return merged
-    for comp in _walk(merged.get("components") or []):
+        return doc
+    for comp in _walk(doc.get("components") or []):
         if comp.get("type") == MODEL_TYPE:
             _apply(comp, root, root_resolved)
-    return merged
+    return doc
 
 
 def _walk(components: Iterable[dict]):
@@ -408,7 +410,7 @@ TASK_IO_FORMATS = {
 }
 
 
-def enrich_hub_models(merged: dict, report: dict | None = None, model_infos: dict | None = None,
+def enrich_hub_models(doc: dict, report: dict | None = None, model_infos: dict | None = None,
                       facts: Facts | None = None) -> dict:
     """허브에는 common/hub.py 로 묻는다. 쓰는 함수:
         hub.hf_reachable()            huggingface.co 에 닿는가
@@ -419,12 +421,12 @@ def enrich_hub_models(merged: dict, report: dict | None = None, model_infos: dic
     hub_skipped(Hub API 를 쓰지 못한 이유) · hub_reachable(허브에 닿는지 본 결과, 보지 않았으면 None) ·
     model_infos(쓴 응답, D-BOM 이 다시 쓴다)."""
     report = {} if report is None else report
-    targets = {hf: c for c in merged.get("components", []) if (hf := hub_model_id(c))}
+    targets = {hf: c for c in doc.get("components", []) if (hf := hub_model_id(c))}
     report.update(models=len(targets), hub=0, hub_missing=[], hub_skipped=None, hub_reachable=None, model_infos={})
     if not targets:
         detail("[enrich] no hub model components, nothing to enrich")
         report["hub_skipped"] = "no Hugging Face models"
-        return merged
+        return doc
 
     if model_infos is None:
         report["hub_reachable"] = hub.hf_reachable()
@@ -446,7 +448,17 @@ def enrich_hub_models(merged: dict, report: dict | None = None, model_infos: dic
             else:
                 report["hub_missing"].append(hf_id)
                 detail(f"[enrich] {hf_id}: no Hub API model info, fields left as cdxgen wrote them")
-    return merged
+    return doc
+
+
+def hub_text(report: dict) -> str:
+    """단계 줄에 적을 허브 모델 보강의 결과. enrich_hub_models 가 채운 report 를 읽는다.
+    "3 hub models" · "2 of 3 hub models (1 without hub info)" · "skipped: huggingface.co unreachable"."""
+    if report["hub_skipped"]:
+        return f"skipped: {report['hub_skipped']}"
+    if report["hub_missing"]:
+        return f"{report['hub']} of {plural(report['models'], 'hub model')} ({len(report['hub_missing'])} without hub info)"
+    return plural(report["hub"], "hub model")
 
 
 # ── Hub API 응답 → 필드 ────────────────────────────────────────────────────────
