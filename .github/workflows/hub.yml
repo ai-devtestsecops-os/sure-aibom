@@ -1,0 +1,40 @@
+# 실제 Hugging Face 허브에 묻는 테스트 두 개를 돌린다. Actions 화면의 Run workflow 버튼으로만 돈다.
+# test.yml 은 이 둘을 건너뛴다 (허브 상태에 따라 PR 이 막히지 않게).
+#   test_dataset.py                test_live_hub_returns_size_and_modality_for_imdb       stanfordnlp/imdb 를 Hub API·datasets-server 에 묻는다
+#   test_owasp_aibom_generator.py  test_live_generator_returns_the_same_property_names    google-bert/bert-base-uncased 로 aibom-generator 를 돌린다
+name: hub
+on:
+  workflow_dispatch:
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}       # conda 환경이 켜진 셸에서 돌린다
+    env:
+      AIBOM_GENERATOR_DIR: ${{ github.workspace }}/aibom-generator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/conda_pkgs_dir
+          key: conda-${{ runner.os }}-${{ hashFiles('environment.yml') }}
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: sure-aibom
+          use-only-tar-bz2: true
+      - run: pip install -e ".[dev]"
+      # README 설치 절과 같은 고정 커밋
+      - run: |
+          git clone https://github.com/GenAI-Security-Project/aibom-generator "$AIBOM_GENERATOR_DIR"
+          git -C "$AIBOM_GENERATOR_DIR" checkout 9b8056a66c03d4f6cf707059b83b21f97923c27b
+      # torch 는 CPU 용으로 먼저 넣는다 (GPU 용은 몇 GB 라서). requirements.txt 와 같은 버전이라 다시 받지 않는다
+      - run: |
+          pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r "$AIBOM_GENERATOR_DIR/requirements.txt"
+      # 건너뛸 이유가 있으면 테스트가 skip 으로 끝나 통과처럼 보이므로, 여기서 실패로 멈춘다
+      - run: |
+          python -c "from sure_aibom.engine.owasp_aibom_generator import _skip_reason as r; import sys; sys.exit(r())"
+      - run: pytest -rs -k live tests/test_dataset.py tests/test_owasp_aibom_generator.py
