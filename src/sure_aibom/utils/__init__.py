@@ -1,4 +1,5 @@
-"""여러 층이 같이 쓰는 것을 모은다. 여기 파일은 utils 밖의 sure-aibom 코드를 가져다 쓰지 않는다.
+"""여러 층(cli.py, controller, service, engine)이 같이 쓰는 것을 모은다. 한 층에서만 쓰는 것은 그 층에 둔다.
+여기 파일은 utils 밖의 sure-aibom 코드를 가져다 쓰지 않는다.
 
     formats.py          내보내는 형식과 spec
     exit_codes.py       명령들이 돌려주는 종료 코드
