@@ -74,9 +74,9 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
         # 이미지 받기·풀기: 대상이 디렉터리가 아닐 때만 한다. 이미지는 syft 만 그대로 읽고, M-BOM·D-BOM 단계는 이미지를 푼 디렉터리에 대해 돌린다 (engine/image_tar.py 참고)
         scan_dir: str | None = target                             # cdxgen·AI 서비스·D-BOM 이 볼 디렉터리. 디렉터리면 그 경로, 이미지면 푼 폴더, 못 풀면 None
         image_name: str | None = None                             # tar 에 적힌 이미지 이름 (예: aiapp:demo). 루트 컴포넌트 이름이 된다
-        if not Path(target).is_dir():
-            scan_dir = None                                       # 이미지는 풀어야 볼 디렉터리가 생긴다
-            tar: Path | None = Path(target)                       # .tar 로 줬으면 그 파일을 바로 푼다
+        if not Path(target).is_dir():                             # 이미지일 때 (.tar 파일이나 이미지 이름)
+            scan_dir = None                                       # 아직 풀기 전이라 볼 디렉터리가 없다. 풀면 푼 폴더가 된다
+            tar: Path | None = Path(target)                       # 풀 이미지 tar 파일. .tar 로 줬으면 그 파일, 이름으로 줬으면 받은 파일, 받지 못하면 None
             if not is_archive(target):
                 # 이미지 이름으로 줬으면 docker·podman·crane 중 있는 도구로 받아 tar 로 만든다
                 try:
@@ -115,7 +115,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str) -> ScanResult:
             ai_bom = {"components": []}                           # cdxgen 이 없어도 --data 와 코드에서 찾는 데이터셋, SDK 로 부르는 서비스는 만든다
 
         facts = Facts()                                           # CycloneDX 에 자리가 없어 메모리로만 들고 가는 값 (SPDX 출력만 쓴다)
-        scan_dir = scan_dir or target                             # 이미지를 못 풀었으면 볼 디렉터리가 없다
+        scan_dir = scan_dir or target                             # 뒤 단계가 볼 경로. 디렉터리나 이미지를 푼 폴더. 못 풀었으면 .tar 파일이나 이미지 이름이라 읽을 파일이 없다
 
         # AI 서비스: cdxgen 이 낸 서비스 가운데 코드가 SDK 로 부르는 것만 남긴다 (import 는 직접 읽는다)
         ai_bom = discover_services(ai_bom, scan_dir)
