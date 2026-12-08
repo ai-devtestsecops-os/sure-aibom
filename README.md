@@ -61,7 +61,7 @@ conda activate sure-aibom
  ___/ / /_/ / _, _/ /___   / ___ |_/ // /_/ / /_/ / /  / /
 /____/\____/_/ |_/_____/  /_/  |_/___/_____/\____/_/  /_/
 
-SURE AI-BOM Generator 0.2.0
+SURE AI-BOM Generator 0.3.0
 AI 규제·표준 요구사항을 반영한 AI-BOM 자동 생성 프로그램
 (Compliance-Aware AI-BOM Generation Tool)
 
