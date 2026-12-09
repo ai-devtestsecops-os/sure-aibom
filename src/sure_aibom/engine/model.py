@@ -2,7 +2,7 @@
 
     enrich_local_models 로컬 모델. 스캔 대상 안의 모델 파일에서 규제 필드 값을 읽는다
     enrich_hub_models   허브 모델. 코드가 부르는 Hugging Face 모델을 Hub API 응답으로 보강한다
-    hub_text            허브 모델 보강의 결과를 단계 줄에 적을 글로 바꾼다
+    HubReport           허브 모델 보강의 결과. text 가 단계 줄에 적을 글을 만든다
 
 M-BOM 보강에는 OWASP aibom-generator 로 하는 것도 있다. 그것은 engine/owasp_aibom_generator.py 가 맡고, service 가 이 두 함수 다음에 부른다.
 
@@ -24,7 +24,7 @@ M-BOM 보강에는 OWASP aibom-generator 로 하는 것도 있다. 그것은 eng
 
 [허브 모델] 허브 모델(코드가 부르는 Hugging Face 모델)을 Hub API 응답으로 보강한다.
 
-허브 모델마다 GET /api/models/<id> 응답을 받아 비어 있는 필드만 채운다. 받은 응답은 report["model_infos"] 로
+허브 모델마다 GET /api/models/<id> 응답을 받아 비어 있는 필드만 채운다. 받은 응답은 report.model_infos 로
 남겨, 뒤의 D-BOM 이 모델 카드의 데이터셋을 읽을 때 다시 쓴다 (같은 응답을 두 번 받지 않는다). 로컬 모델 카드에서 cdxgen 이
 읽는 것과 같은 키·같은 규칙이다.
     version                                     sha (조회 시점의 main 커밋. 허브 데이터셋과 같은 규칙)
@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import json
 import struct
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
@@ -410,55 +411,62 @@ TASK_IO_FORMATS = {
 }
 
 
-def enrich_hub_models(doc: dict, report: dict | None = None, model_infos: dict | None = None,
+@dataclass
+class HubReport:
+    models: int = 0                                          # 허브 모델 수
+    hub: int = 0                                             # Hub API 로 채운 수
+    hub_missing: list[str] = field(default_factory=list)     # 응답이 없던 id
+    hub_skipped: str | None = None                           # Hub API 를 쓰지 못한 이유. 썼으면 None
+    hub_reachable: bool | None = None                        # 허브에 닿는지 본 결과. 보지 않았으면 None
+    model_infos: dict = field(default_factory=dict)          # 쓴 응답 (허브 모델 id → Hub API 응답). D-BOM 이 다시 쓴다
+
+    def text(self) -> str:
+        """단계 줄에 적을 허브 모델 보강의 결과.
+        "3 hub models" · "2 of 3 hub models (1 without hub info)" · "skipped: huggingface.co unreachable"."""
+        if self.hub_skipped:
+            return f"skipped: {self.hub_skipped}"
+        if self.hub_missing:
+            return f"{self.hub} of {plural(self.models, 'hub model')} ({len(self.hub_missing)} without hub info)"
+        return plural(self.hub, "hub model")
+
+
+def enrich_hub_models(doc: dict, report: HubReport | None = None, model_infos: dict | None = None,
                       facts: Facts | None = None) -> dict:
     """허브에는 common/hub.py 로 묻는다. 쓰는 함수:
         hub.hf_reachable()            huggingface.co 에 닿는가
         hub.fetch_model_info(id)      GET /api/models/<id> 응답 (실패면 None)
     model_infos 는 허브 모델 id → Hub API 응답 (실패면 None). 주지 않으면 허브에 닿는지 보고 허브 모델마다 받는다.
     facts 를 주면 응답의 lastModified 를 그 모델의 releaseTime 으로 적는다.
-    report 를 주면 결과를 적는다: models(허브 모델 수) · hub(Hub API 로 채운 수) · hub_missing(응답이 없던 id) ·
-    hub_skipped(Hub API 를 쓰지 못한 이유) · hub_reachable(허브에 닿는지 본 결과, 보지 않았으면 None) ·
-    model_infos(쓴 응답, D-BOM 이 다시 쓴다)."""
-    report = {} if report is None else report
+    report 를 주면 결과를 거기 적는다."""
+    report = HubReport() if report is None else report
     targets = {hf: c for c in doc.get("components", []) if (hf := hub_model_id(c))}
-    report.update(models=len(targets), hub=0, hub_missing=[], hub_skipped=None, hub_reachable=None, model_infos={})
+    report.models = len(targets)
     if not targets:
         detail("[enrich] no hub model components, nothing to enrich")
-        report["hub_skipped"] = "no Hugging Face models"
+        report.hub_skipped = "no Hugging Face models"
         return doc
 
     if model_infos is None:
-        report["hub_reachable"] = hub.hf_reachable()
-        if report["hub_reachable"]:
+        report.hub_reachable = hub.hf_reachable()
+        if report.hub_reachable:
             model_infos = {}
             for hf_id in targets:
                 model_infos[hf_id] = hub.fetch_model_info(hf_id)
     if model_infos is None:
-        report["hub_skipped"] = "huggingface.co unreachable"
+        report.hub_skipped = "huggingface.co unreachable"
     else:
-        report["model_infos"] = model_infos
+        report.model_infos = model_infos
         for hf_id, comp in targets.items():
             info = model_infos.get(hf_id)
             if isinstance(info, dict):
                 _apply_model_info(comp, hf_id, info)
                 if facts is not None and comp.get("bom-ref"):
                     facts.set_time(comp["bom-ref"], "releaseTime", info.get("lastModified"))
-                report["hub"] += 1
+                report.hub += 1
             else:
-                report["hub_missing"].append(hf_id)
+                report.hub_missing.append(hf_id)
                 detail(f"[enrich] {hf_id}: no Hub API model info, fields left as cdxgen wrote them")
     return doc
-
-
-def hub_text(report: dict) -> str:
-    """단계 줄에 적을 허브 모델 보강의 결과. enrich_hub_models 가 채운 report 를 읽는다.
-    "3 hub models" · "2 of 3 hub models (1 without hub info)" · "skipped: huggingface.co unreachable"."""
-    if report["hub_skipped"]:
-        return f"skipped: {report['hub_skipped']}"
-    if report["hub_missing"]:
-        return f"{report['hub']} of {plural(report['models'], 'hub model')} ({len(report['hub_missing'])} without hub info)"
-    return plural(report["hub"], "hub model")
 
 
 # ── Hub API 응답 → 필드 ────────────────────────────────────────────────────────

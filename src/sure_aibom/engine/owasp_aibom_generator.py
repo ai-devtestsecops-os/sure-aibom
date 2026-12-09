@@ -3,7 +3,7 @@
 service 가 engine/model.py 의 허브 모델 보강(Hub API) 다음에 부른다. cdxgen 이 낸 문서에 대고, 병합 앞에서 돈다.
 
     enrich_with_owasp_aibom_generator   허브 모델마다 도구를 돌리고, 그 출력의 규제 필드 원본을 모델 컴포넌트에 더한다
-    owasp_text                          그 결과를 단계 줄에 적을 글로 바꾼다
+    OwaspReport                         그 결과. text 가 단계 줄에 적을 글을, warnings 가 그 아래에 적을 줄을 만든다
 
 가져오는 것은 규제 필드 원본뿐이다 (OWASP_SOURCES: modelCard.properties 의 하이퍼파라미터 묶음과 개별 키, contextLength,
 runtimeRequirement, safetensors_total_parameters). 나머지 출력은 버린다: 값이 없을 때 고정값(description
@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import os
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..utils.counts import plural
@@ -37,21 +38,42 @@ OWASP_SOURCES = frozenset({HYPERPARAMETER_JSON, *HYPERPARAMETER_BY_PROPERTY, "ge
                            "owasp:aibom:distribution:runtimeRequirement", "safetensors_total_parameters"})
 
 
-def enrich_with_owasp_aibom_generator(doc: dict, workdir: Path, report: dict | None = None) -> dict:
+@dataclass
+class OwaspReport:
+    models: int = 0                                          # 허브 모델 수
+    enriched: int = 0                                        # 원본을 가져온 수
+    failed: list[str] = field(default_factory=list)          # 실패한 id
+    errors: dict[str, str] = field(default_factory=dict)     # 실패한 id → 이유의 첫 줄
+    skipped: str | None = None                               # 건너뛴 이유. 돌렸으면 None
+
+    def text(self) -> str:
+        """단계 줄에 적을 OWASP 보강의 결과.
+        "3 hub models" · "2 of 3 hub models (1 failed)" · "skipped: AIBOM_GENERATOR_DIR not set"."""
+        if self.skipped:
+            return f"skipped: {self.skipped}"
+        if self.failed:
+            return f"{self.enriched} of {plural(self.models, 'hub model')} ({len(self.failed)} failed)"
+        return plural(self.enriched, "hub model")
+
+    def warnings(self) -> list[str]:
+        """단계 줄 아래에 적을 줄. 실패한 모델마다 한 줄이다 ("acme/bert: aibom-generator exited with 1 for acme/bert")."""
+        return [f"{hf_id}: {reason}" for hf_id, reason in self.errors.items()]
+
+
+def enrich_with_owasp_aibom_generator(doc: dict, workdir: Path, report: OwaspReport | None = None) -> dict:
     """허브 모델마다 aibom-generator 를 돌려, 그 출력의 규제 필드 원본을 모델 컴포넌트의 modelCard.properties 에 더한다.
     돌릴 수 없으면(클론이 없거나 허브에 닿지 않으면) 문서를 그대로 돌려준다. 한 모델에서 실패해도 나머지 모델은 돌린다.
-    report 를 주면 결과를 적는다: models(허브 모델 수) · enriched(원본을 가져온 수) · failed(실패한 id) ·
-    errors(id → 이유 첫 줄) · skipped(건너뛴 이유)."""
-    report = {} if report is None else report
+    report 를 주면 결과를 거기 적는다."""
+    report = OwaspReport() if report is None else report
     targets = {hf: c for c in doc.get("components", []) if (hf := hub_model_id(c))}
-    report.update(models=len(targets), enriched=0, failed=[], errors={}, skipped=None)
+    report.models = len(targets)
     if not targets:
-        report["skipped"] = "no Hugging Face models"
+        report.skipped = "no Hugging Face models"
         return doc
     reason = _skip_reason()
     if reason:
         detail(f"[enrich] aibom-generator skipped for {len(targets)} hub model{'s' if len(targets) != 1 else ''}: {reason}")
-        report["skipped"] = reason
+        report.skipped = reason
         return doc
     used_tools: list[dict] = []
     for hf_id, comp in targets.items():
@@ -59,30 +81,20 @@ def enrich_with_owasp_aibom_generator(doc: dict, workdir: Path, report: dict | N
             owasp = _run_owasp_aibom_generator(hf_id, workdir)
         except RunnerError as e:
             detail(f"[enrich] {hf_id}: {e}")
-            report["failed"].append(hf_id)
-            report["errors"][hf_id] = (str(e).splitlines() or ["failed"])[0]
+            report.failed.append(hf_id)
+            report.errors[hf_id] = (str(e).splitlines() or ["failed"])[0]
             continue
         src = next((c for c in owasp.get("components", []) if c.get("type") == "machine-learning-model"), None)
         taken = _apply_owasp(comp, src) if src else 0
         if taken:
-            report["enriched"] += 1
+            report.enriched += 1
             used_tools += _tools_of(owasp)
         else:
-            report["failed"].append(hf_id)
-            report["errors"][hf_id] = ("no regulation values in the aibom-generator output" if src
-                                       else "no model component in the aibom-generator output")
+            report.failed.append(hf_id)
+            report.errors[hf_id] = ("no regulation values in the aibom-generator output" if src
+                                    else "no model component in the aibom-generator output")
     _add_tools(doc, used_tools)
     return doc
-
-
-def owasp_text(report: dict) -> str:
-    """단계 줄에 적을 OWASP 보강의 결과. enrich_with_owasp_aibom_generator 가 채운 report 를 읽는다.
-    "3 hub models" · "2 of 3 hub models (1 failed)" · "skipped: AIBOM_GENERATOR_DIR not set"."""
-    if report["skipped"]:
-        return f"skipped: {report['skipped']}"
-    if report["failed"]:
-        return f"{report['enriched']} of {plural(report['models'], 'hub model')} ({len(report['failed'])} failed)"
-    return plural(report["enriched"], "hub model")
 
 
 def _skip_reason() -> str | None:

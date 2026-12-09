@@ -46,6 +46,7 @@ from urllib.parse import quote
 from ..domain.components import is_dataset
 from ..domain.facts import Facts
 from ..domain.formats import SPEC_BY_FORMAT
+from ..utils.counts import plural
 from ..utils.log import detail
 from .common.component import MODEL_TYPE, identity
 
@@ -93,6 +94,14 @@ def convert_spdx(doc: dict, spec: str = SPEC_VERSION, facts: Facts | None = None
     if spec not in SPEC_BY_FORMAT["spdx"]:
         raise ValueError(f"spec 은 {tuple(SPEC_BY_FORMAT['spdx'])} 중 하나여야 한다: {spec!r}")
     return _Converter(doc, spec, facts).run()
+
+
+def spdx_text(doc: dict) -> str:
+    """단계 줄에 적을 SPDX 변환의 결과. convert_spdx 가 돌려준 문서의 요소 수와 관계 수다. "24 elements, 31 relationships"."""
+    graph = doc["@graph"]
+    elements = sum(1 for e in graph if e["type"] not in ("CreationInfo", "Relationship"))
+    relationships = sum(1 for e in graph if e["type"] == "Relationship")
+    return f"{plural(elements, 'element')}, {plural(relationships, 'relationship')}"
 
 
 class _Converter:

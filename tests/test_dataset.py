@@ -17,7 +17,7 @@ import sure_aibom.engine.dataset as ds
 from sure_aibom.engine.owasp_aibom_generator import _skip_reason
 from sure_aibom.engine.common.component import INTERNAL_PREFIX
 from sure_aibom.engine.common.licenses import card_licenses, license_entry
-from sure_aibom.engine.dataset import _missing_revisions, check_data_args, dataset_text, discover_datasets
+from sure_aibom.engine.dataset import DatasetReport, _missing_revisions, check_data_args, discover_datasets
 from sure_aibom.engine.merge import merge
 from sure_aibom.engine.form import regulate
 from sure_aibom.engine.validation import _validate_cdx
@@ -511,15 +511,16 @@ def test_data_paths_are_deduplicated_and_names_do_not_collide(tmp_path, online):
     write(tmp_path, "a/data/x.csv", "v\n1\n")
     write(tmp_path, "b/data/y.csv", "v\n2\n")
     write(tmp_path, "empty/notes.md", "docs\n")
-    report: dict = {}
+    report = DatasetReport()
     paths = [str(tmp_path / "a/data"), str(tmp_path / "a/data") + "/", str(tmp_path / "a/data/x.csv"),   # 같은 곳 · 이미 들어간 파일
              str(tmp_path / "b/data"), str(tmp_path / "empty"), str(tmp_path / "missing")]
     found = datasets(discover_datasets(doc_of(), str(tmp_path), report=report, data_paths=paths))
     assert set(found) == {"data:local/data@", "data:local/data-2@"}                  # 폴더 이름이 같으면 -2
     assert [d["name"] for d in found["data:local/data@"]["data"]] == ["data/x.csv"]
     assert [d["name"] for d in found["data:local/data-2@"]["data"]] == ["data/y.csv"]
-    assert report["empty_data_paths"] == [str(tmp_path / "a/data/x.csv"), str(tmp_path / "empty"), str(tmp_path / "missing")]
-    assert report["datasets"] == 2 and dataset_text(report) == "2 datasets"                 # 단계 줄에 적히는 글
+    assert report.empty_data_paths == [str(tmp_path / "a/data/x.csv"), str(tmp_path / "empty"), str(tmp_path / "missing")]
+    assert report.warnings() == [f"no data files in {tmp_path / name}" for name in ("a/data/x.csv", "empty", "missing")]   # 경고 줄에 적히는 글
+    assert report.datasets == 2 and report.text() == "2 datasets"                 # 단계 줄에 적히는 글
 
 
 def test_nested_files_keep_their_path_and_statistics_prefix(tmp_path, online):
@@ -789,12 +790,12 @@ def test_offline_reads_no_model_card_and_says_so_once(tmp_path, monkeypatch, log
     monkeypatch.setattr(hub, "fetch_model_info", lambda hf_id: pytest.fail("offline 인데 모델 카드를 읽었다"))
     monkeypatch.setattr(hub, "fetch_dataset_info", lambda hf_id: pytest.fail("offline 인데 데이터셋을 조회했다"))
     logs.clear()
-    report: dict = {}
+    report = DatasetReport()
     doc = doc_of(hub_bert(), cdxgen_bookcorpus())
     before = json.dumps(doc)
     out = discover_datasets(doc, str(tmp_path), report=report)
-    assert json.dumps(out) == before and report["hub_unreachable"] is True and checks == [True]
-    assert dataset_text(report) == "1 dataset (huggingface.co unreachable, hub details skipped)"   # 단계 줄에 적히는 글
+    assert json.dumps(out) == before and report.hub_unreachable is True and checks == [True]
+    assert report.text() == "1 dataset (huggingface.co unreachable, hub details skipped)"   # 단계 줄에 적히는 글
     assert logs == ["[dataset] huggingface.co unreachable: 1 dataset keeps name and purl only, 1 hub model card not read"]
 
 
@@ -1085,12 +1086,14 @@ def test_a_given_dataset_the_hub_cannot_look_up_is_kept_and_reported(tmp_path, m
     monkeypatch.setattr(hub, "hf_reachable", lambda: True)
     monkeypatch.setattr(hub, "fetch_dataset_info", lambda hf_id, revision=None: None)
     write(tmp_path, "train.py", 'load_dataset("nobody/nothing")\n')
-    report: dict = {}
+    report = DatasetReport()
     found = datasets(discover_datasets(doc_of(), str(tmp_path), report=report,
                                  data_paths=["hf://datasets/acme/eval-set@v2", "hf://datasets/acme/other"]))
     assert set(found) == {"pkg:huggingface/datasets/acme/eval-set", "pkg:huggingface/datasets/acme/other", "pkg:huggingface/datasets/nobody/nothing"}
     assert found["pkg:huggingface/datasets/acme/eval-set"]["version"] == "v2"                     # 조회가 안 돼도 준 리비전은 남는다
-    assert report["unresolved_hub_data"] == ["hf://datasets/acme/eval-set@v2", "hf://datasets/acme/other"]   # 코드에서 찾은 것은 알리지 않는다
+    assert report.unresolved_hub_data == ["hf://datasets/acme/eval-set@v2", "hf://datasets/acme/other"]   # 코드에서 찾은 것은 알리지 않는다
+    assert report.warnings() == ["huggingface.co lookup failed for hf://datasets/acme/eval-set@v2, kept as given",   # 경고 줄에 적히는 글
+                                 "huggingface.co lookup failed for hf://datasets/acme/other, kept as given"]
 
 
 def test_a_revision_in_code_is_looked_up_at_that_revision(tmp_path, monkeypatch, imdb):
@@ -1104,10 +1107,10 @@ def test_a_revision_in_code_is_looked_up_at_that_revision(tmp_path, monkeypatch,
     monkeypatch.setattr(hub, "fetch_dataset_info", fetch)
     monkeypatch.setattr(hub, "fetch_dataset_size", lambda hf_id: pytest.fail("최신이 아닌 리비전인데 /size 를 물었다"))
     write(tmp_path, "src/train.py", 'load_dataset("stanfordnlp/imdb", revision="94a9845c")\n')
-    report: dict = {}
+    report = DatasetReport()
     comp = datasets(discover_datasets(doc_of(), str(tmp_path), report=report))[IMDB_REF]
     assert comp["version"] == OLD_IMDB_SHA and calls == [(IMDB, "94a9845c"), (IMDB, None)]
-    assert report["unresolved_hub_data"] == []                                                    # 코드에서 찾은 것은 경고하지 않는다
+    assert report.unresolved_hub_data == []                                                    # 코드에서 찾은 것은 경고하지 않는다
 
 
 def test_one_dataset_loaded_at_several_revisions_in_code_is_looked_up_at_the_latest(tmp_path, online, logs):
@@ -1290,9 +1293,9 @@ def test_unknown_extensions_are_not_data_and_the_analyser_accepts_them(tmp_path,
     write(tmp_path, "data/train.dat", "a,b\n1,2\n")
     write(tmp_path, "data/train", "a,b\n1,2\n")
     write(tmp_path, "data/x.xlsx", "x")
-    report: dict = {}
+    report = DatasetReport()
     out = discover_datasets(doc_of(), str(tmp_path), report=report, data_paths=data_of(tmp_path))
-    assert datasets(out) == {} and report["empty_data_paths"] == data_of(tmp_path)
+    assert datasets(out) == {} and report.empty_data_paths == data_of(tmp_path)
     a = ds._analyze_file(tmp_path / "data/train.dat", "data/train.dat")
     assert a == {"path": "data/train.dat", "size": 8, "format": "dat", "modality": "other"}
 

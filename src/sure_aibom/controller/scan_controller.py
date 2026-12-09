@@ -37,7 +37,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
     # 실패한 단계가 있으면 모자란 BOM 이라고 알리고 종료 코드 2 로 끝낸다
     bom = result.bom
     log(f"[sure-aibom] Wrote {args.output or 'stdout'} ({plural(len(bom['components']), 'component')}: "
-        f"{groups(bom['components'])}; {plural(len(bom['dependencies']), 'dependency', 'dependencies')})")
+        f"{groups(bom)}; {plural(len(bom['dependencies']), 'dependency', 'dependencies')})")
     if result.failed:
         log(f"[sure-aibom] error: {' and '.join(result.failed)} failed, so the BOM is incomplete")
         return EXIT_TOOL

@@ -3,7 +3,7 @@
     is_dataset         D-BOM 으로 세는 컴포넌트인가 (groups 와 engine/dataset.py 가 단계 줄과 요약 줄에서 셀 것을, engine/spdx.py 가
                        데이터셋 요소로 바꿀 것을 고를 때 쓴다)
     hf_dataset_id_of   허브 데이터셋이면 그 id (engine/dataset.py 가 이미 있는 데이터셋 컴포넌트를 id 로 찾을 때 쓴다)
-    groups             컴포넌트를 packages · models · datasets · files (· other) 로 묶어 센 글 ("4 packages, 1 file")
+    groups             문서의 컴포넌트를 packages · models · datasets · files (· other) 로 묶어 센 글 ("4 packages, 1 file")
                        (controller 가 끝의 Wrote 줄에, service 가 단계 줄에 쓴다)
 
 상수는 CycloneDX 의 데이터 컴포넌트 type 값과, 허브 id · 허브 데이터셋 주소의 모양이다. engine/dataset.py 가 데이터셋 컴포넌트를 만들고
@@ -62,10 +62,10 @@ def hf_dataset_id_of(comp: dict) -> str | None:
     return None
 
 
-def groups(components: list[dict], skip: tuple[str, ...] = ()) -> str:
-    """컴포넌트를 packages · models · datasets · files (· other) 로 묶어 센다. 0 인 묶음은 뺀다."""
+def groups(doc: dict, skip: tuple[str, ...] = ()) -> str:
+    """문서의 컴포넌트를 packages · models · datasets · files (· other) 로 묶어 센다. 0 인 묶음은 뺀다."""
     counts = dict.fromkeys(_GROUP_ORDER, 0)
-    for c in components:
+    for c in doc.get("components") or []:
         counts[_group_of(c)] += 1
     parts = [f"{n} {_SINGULAR[g] if n == 1 else g}" for g, n in counts.items() if n and g not in skip]
     return ", ".join(parts) or "nothing found"

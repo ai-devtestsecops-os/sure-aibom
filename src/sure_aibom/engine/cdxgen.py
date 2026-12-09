@@ -50,6 +50,11 @@ def run_cdxgen(target: str, workdir: Path, install_deps: bool = False) -> dict:
     return _tidy(load_json_file(out, "cdxgen"), root)
 
 
+def empty_bom() -> dict:
+    """cdxgen 이 문서를 내지 못했을 때 그 자리에 두는 빈 문서. 뒤 단계가 찾은 서비스와 데이터셋을 여기에 더한다."""
+    return {"components": []}
+
+
 def _tidy(doc: dict, root: Path) -> dict:
     """머리 설명의 표대로 제자리에서 고치고 돌려준다. root 는 cdxgen 에 넘긴 디렉터리 (evidence 경로의 기준)."""
     for comp in _walk(doc.get("components") or []):

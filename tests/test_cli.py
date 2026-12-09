@@ -105,9 +105,9 @@ def test_groups_count_only_real_datasets_as_datasets():
         {"type": "data", "name": "deb.debian.org/debian", "data": []},
         {"type": "file", "name": "/usr/bin/apt"},
     ]
-    assert groups(comps) == "2 packages, 1 model, 1 dataset, 1 file, 1 other"
-    assert groups(comps, skip=("datasets",)) == "2 packages, 1 model, 1 file, 1 other"
-    assert groups([]) == "nothing found"
+    assert groups({"components": comps}) == "2 packages, 1 model, 1 dataset, 1 file, 1 other"
+    assert groups({"components": comps}, skip=("datasets",)) == "2 packages, 1 model, 1 file, 1 other"
+    assert groups({"components": []}) == "nothing found" and groups({}) == "nothing found"
 
 
 @pytest.mark.parametrize("argv, message", [
