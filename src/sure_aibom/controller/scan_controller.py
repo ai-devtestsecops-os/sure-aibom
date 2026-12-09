@@ -4,10 +4,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from ..domain.components import groups
+from ..domain.exit_codes import EXIT_TOOL
+from ..domain.formats import SPEC_BY_FORMAT, default_spec
 from ..service import scan_service
-from ..utils.counts import groups, plural
-from ..utils.exit_codes import EXIT_TOOL
-from ..utils.formats import SPEC_BY_FORMAT, default_spec
+from ..utils.counts import plural
 from ..utils.log import log, set_verbose
 
 

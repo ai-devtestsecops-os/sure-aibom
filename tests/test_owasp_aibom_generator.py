@@ -104,7 +104,7 @@ def test_report_carries_the_first_line_of_each_failure(monkeypatch):
 
 
 def test_a_missing_working_directory_is_not_reported_as_a_missing_program():
-    from sure_aibom.engine.common.proc import run
+    from sure_aibom.utils.proc import run
     with pytest.raises(RunnerError, match="working directory not found: /nonexistent"):
         run(["python", "-c", "0"], cwd="/nonexistent")
 

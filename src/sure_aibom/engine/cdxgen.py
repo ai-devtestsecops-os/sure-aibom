@@ -22,9 +22,9 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote
 
 from ..utils.exceptions import RunnerError
+from ..utils.proc import load_json_file, run
 from .common.component import CDX_SPEC_VERSION, MODEL_TYPE
 from .common.licenses import license_entry
-from .common.proc import load_json_file, run
 
 MODELFILE_FORMAT = "modelfile"
 MODELFILE_LIMIT = 1024 ** 2                       # 이보다 큰 Modelfile 은 읽지 않는다

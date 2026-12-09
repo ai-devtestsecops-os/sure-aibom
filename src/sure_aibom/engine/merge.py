@@ -30,7 +30,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Iterable
 
-from ..utils.facts import Facts
+from ..domain.facts import Facts
 from .common.component import CDX_SPEC_VERSION, fill_missing, identity
 from .common.licenses import license_entry
 

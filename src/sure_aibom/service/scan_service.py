@@ -1,7 +1,7 @@
 """scan 의 단계 순서. 명령줄 인자를 받지 않는다. 단계는 모두 engine 의 파일이고, 여기서는 순서와 단계 줄, 실패 모으기, 다 만든 BOM 쓰기만 맡는다.
 
-controller/scan_controller.py 가 옵션 조합을 확인해 값만 넘기며 scan 을 한 번 부른다. 여기서는 단계마다 utils/log.py 의
-stage(단계 이름, 결과)와 log(줄)로 알린다.
+controller/scan_controller.py 가 옵션 조합을 확인해 값만 넘기며 scan 을 한 번 부른다. 여기서는 단계마다 stage(단계 이름, 결과)와
+utils/log.py 의 log(줄)로 알린다.
 
     scan    입력 확인(대상 경로, --data 경로, --data 허브 리비전) → S-BOM(syft) → 이미지 받기·풀기 → M-BOM(cdxgen) → AI 서비스
             → M-BOM 보강(로컬 모델, 허브 모델, OWASP) → D-BOM → 병합 → 규제 필드 → SPDX 변환 (--format spdx 일 때만) → BOM 쓰기
@@ -19,6 +19,9 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..domain.components import groups
+from ..domain.facts import Facts
+from ..domain.formats import SPEC_BY_FORMAT
 from ..engine.ai_service import discover_services
 from ..engine.cdxgen import run_cdxgen
 from ..engine.container_tools import pull_image
@@ -31,15 +34,15 @@ from ..engine.owasp_aibom_generator import enrich_with_owasp_aibom_generator, ow
 from ..engine.spdx import convert_spdx
 from ..engine.syft import run_syft
 from ..engine.target import check_target, is_archive, scan_root
-from ..utils.counts import groups, plural
+from ..utils.counts import plural
 from ..utils.exceptions import ImageExtractionError, RunnerError
-from ..utils.facts import Facts
-from ..utils.formats import SPEC_BY_FORMAT
 from ..utils.json_file import write_json
-from ..utils.log import log, stage, stage_failed
+from ..utils.log import log
 
-# 줄은 utils/log.py 의 함수로 찍는다. stage 는 단계 한 줄, stage_failed 는 실패한 단계 한 줄과 그 상세, log 는 항상 찍는 줄(시작, 경고)이고,
-# engine 모듈은 -v 일 때만 찍히는 detail 을 직접 가져다 쓴다. 단계 줄에 적는 글은 utils/counts.py 와 그 단계의 engine 파일이 만든다.
+# 단계 줄은 아래의 stage(단계 한 줄)와 stage_failed(실패한 단계 한 줄과 그 상세)로, 그 밖의 줄(시작, 경고)은 utils/log.py 의 log 로 찍는다.
+# engine 모듈은 -v 일 때만 찍히는 detail 을 직접 가져다 쓴다. 단계 줄에 적는 글은 utils/counts.py, domain/components.py 와 그 단계의 engine 파일이 만든다.
+
+STAGE_WIDTH = 42                                   # 단계 이름 뒤 점선까지의 너비. 가장 긴 이름(Enriching M-BOM (OWASP aibom-generator)) 뒤에 점 셋이 남는다
 
 
 @dataclass
@@ -168,3 +171,16 @@ def scan(target: str, data: list[str], fmt: str, spec: str, output: str | None) 
         # BOM 쓰기: 받은 경로의 파일에, 경로를 받지 않았으면 표준출력에 쓴다
         write_json(out_doc, output)
         return ScanResult(doc=out_doc, bom=merged, failed=failed)
+
+
+def stage(label: str, result: str = "") -> None:
+    dots = "." * max(3, STAGE_WIDTH - len(label))
+    log(f"[sure-aibom] {label} {dots} {result}".rstrip())
+
+
+def stage_failed(label: str, error: Exception) -> None:
+    """오류의 첫 줄을 단계 줄에 적고, 나머지 줄은 끝의 열 줄만 들여서 찍는다 (도구의 표준에러는 길다)."""
+    first, *rest = str(error).splitlines() or [""]
+    stage(label, f"failed: {first}")
+    for line in [r for r in rest if r.strip()][-10:]:
+        log(f"[sure-aibom]   {line}")

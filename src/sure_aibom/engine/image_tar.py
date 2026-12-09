@@ -19,7 +19,7 @@ import tarfile
 from pathlib import Path
 
 from ..utils.exceptions import ImageExtractionError
-from .common.host import host_arch
+from ..utils.host import host_arch
 
 WHITEOUT = ".wh."
 OPAQUE = ".wh..wh..opq"

@@ -10,8 +10,8 @@ import sys
 from . import NAME, __version__
 from .controller.scan_controller import cmd_scan
 from .controller.validate_controller import cmd_validate
-from .utils.exit_codes import EXIT_INVALID, EXIT_TOOL
-from .utils.formats import FORMATS, SPECS
+from .domain.exit_codes import EXIT_INVALID, EXIT_TOOL
+from .domain.formats import FORMATS, SPECS
 
 
 # ── parser ──────────────────────────────────────────────────────────────────

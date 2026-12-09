@@ -28,9 +28,9 @@ from pathlib import Path
 from ..utils.counts import plural
 from ..utils.exceptions import RunnerError
 from ..utils.log import detail
+from ..utils.proc import load_json_file, run
 from .common import hub
 from .common.component import HYPERPARAMETER_BY_PROPERTY, HYPERPARAMETER_JSON, hub_model_id
-from .common.proc import load_json_file, run
 
 # OWASP 출력에서 가져오는 규제 필드 원본 (form 이 읽는 키 가운데 OWASP 가 내는 것)
 OWASP_SOURCES = frozenset({HYPERPARAMETER_JSON, *HYPERPARAMETER_BY_PROPERTY, "genai:aibom:modelcard:contextLength",

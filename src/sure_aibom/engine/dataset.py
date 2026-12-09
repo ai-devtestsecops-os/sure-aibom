@@ -75,10 +75,10 @@ from typing import Iterable
 
 import yaml
 
+from ..domain.components import (DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DATASET_PURL_PREFIX, HF_DATASET_URL, HF_ID,
+                                 hf_dataset_id_of, is_dataset)
+from ..domain.facts import Facts
 from ..utils.counts import plural
-from ..utils.dataset_utils import (DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DATASET_PURL_PREFIX, HF_DATASET_URL, HF_ID,
-                                   hf_dataset_id_of, is_dataset)
-from ..utils.facts import Facts
 from ..utils.log import detail
 from .common import hub
 from .common.component import INTERNAL_PREFIX, LOCAL_DATASET_REF_PREFIX, MODEL_TYPE, fill_missing, hub_model_id

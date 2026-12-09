@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..domain.formats import SPEC_BY_FORMAT, default_spec
 from ..engine.validation import detect_format, validate_doc
-from ..utils.formats import SPEC_BY_FORMAT, default_spec
 from ..utils.json_file import read_json
 
 

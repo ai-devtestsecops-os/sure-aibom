@@ -3,7 +3,7 @@
     CycloneDX   "1.7" 공식 CycloneDX 1.7 (properties 형) · "v0.6" aibom-v0.6 CycloneDX (typed 형)      draft-07
     SPDX        "3.0.1" 공식 SPDX 3.0.1 · "v0.6" aibom-v0.6 SPDX (aibom_* 속성)                        2020-12
 
-스키마는 engine/common/schemas/ 에 있고, 쌍마다 어느 파일인지는 utils/formats.py 의 표에 적혀 있다.
+스키마는 engine/common/schemas/ 에 있고, 쌍마다 어느 파일인지는 domain/formats.py 의 표에 적혀 있다.
 자동으로 다른 스키마를 시도하지 않는다 — spec 이 그 형식의 것이 아니면 _schema_for 가 None 이다."""
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ import jsonschema
 from jsonschema.exceptions import best_match
 from referencing import Registry, Resource
 
-from ..utils.formats import SPEC_BY_FORMAT
+from ..domain.formats import SPEC_BY_FORMAT
 from ..utils.log import log
 
 SCHEMA_DIR = Path(str(files("sure_aibom.engine.common") / "schemas"))   # 패키지 안. 편집 설치·wheel 설치 어디서든 같은 위치
-# CycloneDX 스키마 둘(utils/formats.py 의 표)이 $ref 로 가리키는 파일들. 검증할 때 그 둘과 함께 읽어 둔다
+# CycloneDX 스키마 둘(domain/formats.py 의 표)이 $ref 로 가리키는 파일들. 검증할 때 그 둘과 함께 읽어 둔다
 CDX_REFERENCED_SCHEMAS = ("cryptography-defs.schema.json", "jsf-0.82.schema.json", "spdx.schema.json")
 
 
@@ -43,7 +43,7 @@ def validate_doc(doc: dict, fmt: str, spec: str) -> bool:
 
 
 def _schema_for(fmt: str, spec: str) -> Path | None:
-    """형식과 spec 에 맞는 스키마 파일. 파일 이름은 utils/formats.py 의 표에서 읽는다. spec 이 그 형식의 것이 아니면 None."""
+    """형식과 spec 에 맞는 스키마 파일. 파일 이름은 domain/formats.py 의 표에서 읽는다. spec 이 그 형식의 것이 아니면 None."""
     row = SPEC_BY_FORMAT.get(fmt, {}).get(spec)
     return SCHEMA_DIR / row.schema if row else None
 

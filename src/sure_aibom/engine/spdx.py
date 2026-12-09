@@ -43,9 +43,9 @@ import re
 import uuid
 from urllib.parse import quote
 
-from ..utils.dataset_utils import is_dataset
-from ..utils.facts import Facts
-from ..utils.formats import SPEC_BY_FORMAT
+from ..domain.components import is_dataset
+from ..domain.facts import Facts
+from ..domain.formats import SPEC_BY_FORMAT
 from ..utils.log import detail
 from .common.component import MODEL_TYPE, identity
 

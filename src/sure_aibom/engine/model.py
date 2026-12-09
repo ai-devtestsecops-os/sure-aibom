@@ -52,9 +52,9 @@ import struct
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
+from ..domain.components import HF_ID
+from ..domain.facts import Facts
 from ..utils.counts import plural
-from ..utils.dataset_utils import HF_ID
-from ..utils.facts import Facts
 from ..utils.log import detail
 from .common import hub
 from .common.component import INTERNAL_MODEL_PREFIX, MODEL_TYPE, hub_model_id

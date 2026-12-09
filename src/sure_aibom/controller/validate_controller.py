@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import argparse
 
+from ..domain.exit_codes import EXIT_INVALID, EXIT_TOOL
+from ..domain.formats import SPEC_BY_FORMAT
 from ..service import validate_service
-from ..utils.exit_codes import EXIT_INVALID, EXIT_TOOL
-from ..utils.formats import SPEC_BY_FORMAT
 from ..utils.log import log
 
 
