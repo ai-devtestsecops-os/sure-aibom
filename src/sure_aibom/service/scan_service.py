@@ -1,25 +1,26 @@
-"""scan 의 단계 순서. 명령줄 인자를 받지 않는다. 단계는 모두 engine 의 파일이고, 여기서는 순서와 단계 줄, 실패 모으기, 다 만든 BOM 쓰기만 맡는다.
+"""scan 의 단계 순서. 명령줄 인자를 받지 않는다. 단계는 모두 engine 의 파일이고, 여기서는 순서와 scan 의 줄(시작 줄, 단계 줄, 경고 줄, 요약 줄, 오류 줄),
+다 만든 BOM 쓰기, 종료 코드만 맡는다.
 
-controller/scan_controller.py 가 옵션 조합을 확인해 값만 넘기며 scan 을 한 번 부른다. 여기서는 단계마다 stage(단계 이름, 결과)와
-utils/log.py 의 log(줄)로 알린다.
+controller/scan_controller.py 가 옵션 조합을 확인해 값만 넘기며 scan 을 한 번 부르고, scan 이 돌려준 종료 코드를 그대로 돌려준다.
+여기서는 단계마다 stage(단계 이름, 결과)와 utils/log.py 의 log(줄)로 알린다.
 
     scan    입력 확인(대상 경로, --data 경로, --data 허브 리비전) → S-BOM(syft) → 이미지 받기·풀기 → M-BOM(cdxgen) → AI 서비스
-            → M-BOM 보강(로컬 모델, 허브 모델, OWASP) → D-BOM → 병합 → 규제 필드 → SPDX 변환 (--format spdx 일 때만) → BOM 쓰기
+            → M-BOM 보강(로컬 모델, 허브 모델, OWASP) → D-BOM → 병합 → 규제 필드 → SPDX 변환 (--format spdx 일 때만) → BOM 쓰기 → 요약
             AI 서비스부터 D-BOM 까지는 cdxgen 이 낸 문서를 고치고, 병합이 그것을 syft 문서와 하나로 합친다
             M-BOM 보강은 셋이다. 로컬 모델 파일과 Hub API 는 engine/model.py (enrich_local_models, enrich_hub_models),
             OWASP aibom-generator 는 engine/owasp_aibom_generator.py 다 (enrich_with_owasp_aibom_generator)
 
-입력에 문제가 있거나 syft·cdxgen 이 둘 다 BOM 을 내지 못하면 문서 없이 errors 만 돌려준다.
-BOM 은 utils/json_file.py 의 write_json 으로 쓴다 (경로를 받았으면 그 파일에, 아니면 표준출력에). 파일에 쓰지 못해도 errors 만 돌려준다.
-syft·cdxgen 가운데 하나라도 실패하면 만든 만큼은 돌려주고 failed 에 적는다 (CLI 는 종료 코드 2 로 끝낸다).
+입력에 문제가 있거나 syft·cdxgen 이 둘 다 BOM 을 내지 못하면 그 이유를 오류 줄로 찍고 종료 코드 2 를 돌려준다.
+BOM 은 utils/json_file.py 의 write_json 으로 쓴다 (경로를 받았으면 그 파일에, 아니면 표준출력에). 파일에 쓰지 못해도 오류 줄을 찍고 2 를 돌려준다.
+syft·cdxgen 가운데 하나라도 실패하면 만든 만큼은 쓰고, 요약 줄 뒤에 모자란 BOM 이라고 알리고 2 를 돌려준다.
 """
 from __future__ import annotations
 
 import tempfile
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..domain.components import groups
+from ..domain.exit_codes import EXIT_TOOL
 from ..domain.facts import Facts
 from ..domain.formats import SPEC_BY_FORMAT
 from ..engine.ai_service import discover_services
@@ -28,7 +29,7 @@ from ..engine.container_tools import pull_image
 from ..engine.dataset import DatasetReport, check_data_args, discover_datasets
 from ..engine.form import RegulationReport, drop_tool_properties, regulate
 from ..engine.image_tar import extract_image
-from ..engine.merge import merge, merge_text
+from ..engine.merge import merge, merge_text, summary_text
 from ..engine.model import HubReport, enrich_hub_models, enrich_local_models
 from ..engine.owasp_aibom_generator import OwaspReport, enrich_with_owasp_aibom_generator
 from ..engine.spdx import convert_spdx, spdx_text
@@ -39,29 +40,24 @@ from ..utils.exceptions import ImageExtractionError, RunnerError
 from ..utils.json_file import write_json
 from ..utils.log import log
 
-# 단계 줄은 아래의 stage(단계 한 줄)와 stage_failed(실패한 단계 한 줄과 그 상세)로, 그 밖의 줄(시작, 경고)은 utils/log.py 의 log 로 찍는다.
-# engine 모듈은 -v 일 때만 찍히는 detail 을 직접 가져다 쓴다. 단계 줄에 적는 글은 utils/counts.py, domain/components.py 와 그 단계의 engine 파일이 만든다.
+# 단계 줄은 아래의 stage(단계 한 줄)와 stage_failed(실패한 단계 한 줄과 그 상세)로, 그 밖의 줄(시작, 경고, 요약, 오류)은 utils/log.py 의 log 로 찍는다.
+# engine 모듈은 -v 일 때만 찍히는 detail 을 직접 가져다 쓴다. 단계 줄과 요약 줄에 적는 글은 utils/counts.py, domain/components.py 와 그 단계의 engine 파일이 만든다.
 
 STAGE_WIDTH = 42                                   # 단계 이름 뒤 점선까지의 너비. 가장 긴 이름(Enriching M-BOM (OWASP aibom-generator)) 뒤에 점 셋이 남는다
 
 
-@dataclass
-class ScanResult:
-    doc: dict | None = None                           # 내보낸 문서. --format spdx 면 SPDX. 만들지 못했거나 쓰지 못했으면 None
-    bom: dict | None = None                           # 다 만든 CycloneDX 문서. 요약은 이것을 센다
-    errors: list[str] = field(default_factory=list)   # 문서를 만들지 못했거나 쓰지 못한 이유 (입력 오류, syft·cdxgen 둘 다 실패, 파일에 쓰지 못함)
-    failed: list[str] = field(default_factory=list)   # 실패한 단계 (syft, cdxgen, pulling image, unpacking image)
-
-
-def scan(target: str, data: list[str], fmt: str, spec: str, output: str | None) -> ScanResult:
-    """입력을 확인하고 단계를 차례로 돌려 BOM 을 만들어 쓴다. output 은 BOM 을 쓸 파일 경로이고, None 이면 표준출력에 쓴다.
-    입력에 문제가 있거나, syft·cdxgen 이 둘 다 BOM 을 내지 못하거나, BOM 을 파일에 쓰지 못하면 errors 만 돌려준다.
-    단계마다 stage 로 한 줄씩 찍는다. 항목별 내용은 찍지 않고, 사용자가 할 일이 있는 것(건너뜀·실패)만 그 줄에 붙인다."""
+def scan(target: str, data: list[str], fmt: str, spec: str, output: str | None) -> int:
+    """입력을 확인하고 단계를 차례로 돌려 BOM 을 만들어 쓰고, 종료 코드를 돌려준다. output 은 BOM 을 쓸 파일 경로이고, None 이면 표준출력에 쓴다.
+    입력에 문제가 있거나, syft·cdxgen 이 둘 다 BOM 을 내지 못하거나, BOM 을 파일에 쓰지 못하면 그 이유를 오류 줄로 찍고 2 를 돌려준다.
+    syft·cdxgen 가운데 하나라도 실패하면 BOM 을 쓰고도 2 를 돌려준다 (CI 가 모자란 BOM 을 성공으로 넘기지 않게). 그 밖에는 0 이다.
+    단계마다 stage 로 한 줄씩 찍고, 끝에 요약 한 줄을 찍는다. 항목별 내용은 찍지 않고, 사용자가 할 일이 있는 것(건너뜀·실패)만 단계 줄에 붙인다."""
     # 입력 확인: 도구를 돌리기 전에 본다 (경로로 준 대상이 있는가, --data 경로가 있는가, --data 허브 리비전이 있는가).
-    # 대상에서 걸리면 --data 는 보지 않는다. 문제가 없으면 시작 줄을 찍는다
+    # 대상에서 걸리면 --data 는 보지 않는다. 문제가 있으면 그 이유를 찍고 끝내고, 없으면 시작 줄을 찍는다
     errors = check_target(target) or check_data_args(data)
+    for error in errors:
+        log(f"[sure-aibom] error: {error}")
     if errors:
-        return ScanResult(errors=errors)
+        return EXIT_TOOL
     log(f"[sure-aibom] Generating {SPEC_BY_FORMAT[fmt][spec].name} for {target}" + (f", data from {', '.join(data)}" if data else ""))
 
     sbom: dict | None = None                                      # syft 가 낸 문서 (S-BOM). 실패하면 None 으로 남는다
@@ -116,7 +112,8 @@ def scan(target: str, data: list[str], fmt: str, spec: str, output: str | None) 
 
         # 둘 다 실패: syft 와 cdxgen 이 모두 문서를 내지 못했으면 뒤 단계를 하지 않고 끝낸다. 하나라도 있으면 계속한다
         if sbom is None and ai_bom is None:
-            return ScanResult(errors=["neither syft nor cdxgen produced a BOM"], failed=failed)
+            log("[sure-aibom] error: neither syft nor cdxgen produced a BOM")
+            return EXIT_TOOL
         if ai_bom is None:
             ai_bom = empty_bom()                                  # cdxgen 이 없어도 --data 와 코드에서 찾는 데이터셋, SDK 로 부르는 서비스는 만든다
 
@@ -163,11 +160,19 @@ def scan(target: str, data: list[str], fmt: str, spec: str, output: str | None) 
             out_doc = convert_spdx(merged, spec, facts=facts)
             stage(f"Converting to {SPEC_BY_FORMAT[fmt][spec].name}", spdx_text(out_doc))
 
-        # BOM 쓰기: 받은 경로의 파일에, 경로를 받지 않았으면 표준출력에 쓴다. 파일에 쓰지 못하면 그 이유를 errors 에 담아 끝낸다
+        # BOM 쓰기: 받은 경로의 파일에, 경로를 받지 않았으면 표준출력에 쓴다. 파일에 쓰지 못하면 그 이유를 찍고 끝낸다
         error = write_json(out_doc, output)
         if error is not None:
-            return ScanResult(errors=[error], failed=failed)
-        return ScanResult(doc=out_doc, bom=merged, failed=failed)
+            log(f"[sure-aibom] error: {error}")
+            return EXIT_TOOL
+
+    # 결과 로그: 요약 한 줄을 찍는다. 단계 줄들을 더하지 않고 다 만든 BOM 을 다시 센다 (병합·별칭 합치기로 줄어든 만큼이 여기 반영된다).
+    # 실패한 단계가 있으면 모자란 BOM 이라고 알리고 종료 코드 2 로 끝낸다
+    log(f"[sure-aibom] Wrote {output or 'stdout'} ({summary_text(merged)})")
+    if failed:
+        log(f"[sure-aibom] error: {' and '.join(failed)} failed, so the BOM is incomplete")
+        return EXIT_TOOL
+    return 0
 
 
 def stage(label: str, result: str = "") -> None:

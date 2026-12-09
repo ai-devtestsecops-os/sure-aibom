@@ -1,7 +1,7 @@
 import pytest
 
 from sure_aibom.engine.common.component import identity
-from sure_aibom.engine.merge import merge, merge_text
+from sure_aibom.engine.merge import merge, merge_text, summary_text
 from sure_aibom.domain.facts import Facts
 
 
@@ -189,6 +189,14 @@ def test_merge_text_is_the_number_of_components_after_merging():
     requests = {"type": "library", "name": "requests", "purl": "pkg:pypi/requests@2.31.0"}
     assert merge_text(merge([_doc([numpy]), _doc([dict(numpy)])])) == "1 component"             # 단계 줄에 적히는 글. 같은 키는 하나로 센다
     assert merge_text(merge([_doc([numpy]), _doc([requests])])) == "2 components"
+
+
+def test_summary_text_counts_components_by_group_and_dependencies():
+    numpy = {"type": "library", "name": "numpy", "purl": "pkg:pypi/numpy@1.26.4"}
+    bert = {"type": "machine-learning-model", "name": "bert"}
+    doc = {"components": [numpy, bert], "dependencies": [{"ref": "pkg:pypi/numpy@1.26.4", "dependsOn": []}]}
+    assert summary_text(doc) == "2 components: 1 package, 1 model; 1 dependency"                # 끝의 Wrote 줄에 적히는 글
+    assert summary_text({"components": [], "dependencies": []}) == "0 components: nothing found; 0 dependencies"
 
 
 def test_lifecycle_follows_the_target_kind_not_the_tools():

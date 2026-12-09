@@ -1,10 +1,10 @@
-"""데이터셋 컴포넌트를 알아보는 함수와 상수, 컴포넌트를 묶어 세는 함수. controller, service, engine 이 같이 쓴다.
+"""데이터셋 컴포넌트를 알아보는 함수와 상수, 컴포넌트를 묶어 세는 함수. service 와 engine 이 같이 쓴다.
 
     is_dataset         D-BOM 으로 세는 컴포넌트인가 (groups 와 engine/dataset.py 가 단계 줄과 요약 줄에서 셀 것을, engine/spdx.py 가
                        데이터셋 요소로 바꿀 것을 고를 때 쓴다)
     hf_dataset_id_of   허브 데이터셋이면 그 id (engine/dataset.py 가 이미 있는 데이터셋 컴포넌트를 id 로 찾을 때 쓴다)
     groups             문서의 컴포넌트를 packages · models · datasets · files (· other) 로 묶어 센 글 ("4 packages, 1 file")
-                       (controller 가 끝의 Wrote 줄에, service 가 단계 줄에 쓴다)
+                       (service 가 단계 줄에, engine/merge.py 가 끝의 Wrote 줄에 쓴다)
 
 상수는 CycloneDX 의 데이터 컴포넌트 type 값과, 허브 id · 허브 데이터셋 주소의 모양이다. engine/dataset.py 가 데이터셋 컴포넌트를 만들고
 고칠 때, engine/form.py 가 데이터 컴포넌트를 고를 때 쓴다. HF_ID 는 모델 id 도 같은 모양이라 engine/model.py 도 쓴다.

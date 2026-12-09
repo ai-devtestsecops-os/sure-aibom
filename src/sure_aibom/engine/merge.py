@@ -30,6 +30,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Iterable
 
+from ..domain.components import groups
 from ..domain.facts import Facts
 from ..utils.counts import plural
 from .common.component import CDX_SPEC_VERSION, fill_missing, identity
@@ -159,6 +160,13 @@ def merge(docs: list[dict], root: tuple[str, str] | None = None, facts: Facts | 
 def merge_text(doc: dict) -> str:
     """단계 줄에 적을 병합의 결과. merge 가 돌려준 문서의 컴포넌트 수다. "12 components"."""
     return plural(len(doc["components"]), "component")
+
+
+def summary_text(doc: dict) -> str:
+    """요약 줄에 적을 다 만든 BOM 의 수. 컴포넌트 수와 묶음별 수, 의존 관계 수다.
+    "16 components: 4 packages, 5 models, 4 datasets, 3 files; 5 dependencies"."""
+    return (f"{plural(len(doc['components']), 'component')}: {groups(doc)}; "
+            f"{plural(len(doc['dependencies']), 'dependency', 'dependencies')}")
 
 
 def _resolve_dataset_ref(ref: str, model_key: str, components: dict[str, dict], deps: dict[str, set[str]]) -> str | None:
