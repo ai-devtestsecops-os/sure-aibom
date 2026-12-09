@@ -1,4 +1,7 @@
 """json_file — JSON 파일 읽기와 쓰기. 임시 폴더의 파일과 표준출력으로 확인한다."""
+import os
+import sys
+
 from sure_aibom.utils.json_file import read_json, write_json
 
 
@@ -12,6 +15,16 @@ def test_write_json_without_a_path_writes_to_stdout(capsys):
     write_json({"a": 1}, None)
     captured = capsys.readouterr()
     assert captured.out == '{\n  "a": 1\n}\n' and captured.err == ""
+
+
+def test_write_json_ends_quietly_when_the_reader_of_stdout_has_gone(monkeypatch):
+    for value in ({"a": 1}, {"a": ["x" * 100] * 2000}):                           # 버퍼에 남는 작은 출력, 파이프보다 큰 출력
+        read_end, write_end = os.pipe()
+        os.close(read_end)                                                        # 받는 쪽이 먼저 닫힌다
+        with os.fdopen(write_end, "w", encoding="utf-8") as stdout:
+            monkeypatch.setattr(sys, "stdout", stdout)
+            assert write_json(value, None) is None
+            stdout.flush()                                                        # 남은 것을 내보내도 오류가 없다
 
 
 def test_write_json_returns_the_reason_it_could_not_write(tmp_path):
