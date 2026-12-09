@@ -9,8 +9,8 @@ import pytest
 
 import sure_aibom.engine.common.hub as hub_api     # 이름 hub 는 아래의 Hub API 응답 fixture 가 쓴다
 from sure_aibom.engine.common.component import _hf_id_of, hub_model_id
-from sure_aibom.engine.model import _apply_model_info, _performance_metrics, enrich_hub_models, hub_text
-from sure_aibom.utils.facts import Facts
+from sure_aibom.engine.model import HubReport, _apply_model_info, _performance_metrics, enrich_hub_models
+from sure_aibom.domain.facts import Facts
 
 # 허브 조회는 시험마다 hub_api 모듈의 함수를 바꿔 끼운다 (model.py 가 그 모듈을 거쳐 부른다).
 
@@ -77,10 +77,10 @@ def test_nothing_to_enrich_is_left_alone(logs):
     logs.clear()
     doc = doc_of({"bom-ref": "x", "type": "library", "name": "numpy"})
     before = json.dumps(doc)
-    report: dict = {}
+    report = HubReport()
     assert json.dumps(enrich_hub_models(doc, report=report)) == before
     assert any("no hub model components" in m for m in logs)
-    assert report["hub_skipped"] == "no Hugging Face models" and hub_text(report) == "skipped: no Hugging Face models"
+    assert report.hub_skipped == "no Hugging Face models" and report.text() == "skipped: no Hugging Face models"
 
 
 def test_offline_skips_without_fetching_anything(monkeypatch):
@@ -88,10 +88,10 @@ def test_offline_skips_without_fetching_anything(monkeypatch):
     monkeypatch.setattr(hub_api, "fetch_model_info", lambda hf_id: pytest.fail("offline 인데 모델 응답을 받았다"))
     doc = doc_of(bert_component())
     before = json.dumps(doc)
-    report: dict = {}
+    report = HubReport()
     assert json.dumps(enrich_hub_models(doc, report=report)) == before
-    assert report["hub_skipped"] == "huggingface.co unreachable" and hub_text(report) == "skipped: huggingface.co unreachable"
-    assert report["hub_reachable"] is False and report["model_infos"] == {}
+    assert report.hub_skipped == "huggingface.co unreachable" and report.text() == "skipped: huggingface.co unreachable"
+    assert report.hub_reachable is False and report.model_infos == {}
 
 
 def test_running_twice_adds_nothing_new(hub):
@@ -104,10 +104,10 @@ def test_running_twice_adds_nothing_new(hub):
 def test_hub_api_response_fills_the_empty_fields(hub):
     """실제 응답: sha · author · cardData.license · arxiv 태그 · config · pipeline_tag · safetensors.total. 이미 있는 값(cdxgen 의 task ·
     modelArchitecture)은 그대로이고, model-index 가 없으니 성능 지표는 없으며, base_model 이 없으니 계보도 없다."""
-    report: dict = {}
+    report = HubReport()
     facts = Facts()
     comp = enrich_hub_models(doc_of(bert_component()), report=report, model_infos={HF_ID: hub}, facts=facts)["components"][0]
-    assert (report["hub"], report["hub_missing"]) == (1, []) and hub_text(report) == "1 hub model"
+    assert (report.hub, report.hub_missing) == (1, []) and report.text() == "1 hub model"
     assert facts.times == {comp["bom-ref"]: {"releaseTime": "2024-02-19T11:06:12Z"}}     # lastModified 는 문서가 아니라 facts 에
     assert comp["version"] == "86b5e0934494bd15c9632b12f734a8a67f723594"
     assert comp["licenses"] == [{"license": {"id": "Apache-2.0"}}] and comp["supplier"] == {"name": "google-bert"}
@@ -125,20 +125,20 @@ def test_hub_model_responses_are_fetched_once_and_handed_to_the_d_bom(monkeypatc
     calls: list[str] = []
     monkeypatch.setattr(hub_api, "hf_reachable", lambda: True)
     monkeypatch.setattr(hub_api, "fetch_model_info", lambda hf_id: calls.append(hf_id) or copy.deepcopy(hub))
-    report: dict = {}
+    report = HubReport()
     comp = enrich_hub_models(doc_of(bert_component()), report=report)["components"][0]
     assert calls == [HF_ID]
-    assert report["hub_reachable"] is True and report["hub"] == 1 and report["model_infos"] == {HF_ID: hub}
+    assert report.hub_reachable is True and report.hub == 1 and report.model_infos == {HF_ID: hub}
     assert comp["version"] == hub["sha"]
 
 
 def test_hub_models_without_a_response_are_reported(hub):
     other = "pkg:huggingface/acme/private"
-    report: dict = {}
+    report = HubReport()
     doc = doc_of(bert_component(), {"bom-ref": other, "type": "machine-learning-model", "name": "private", "purl": other})
     out = enrich_hub_models(doc, report=report, model_infos={HF_ID: hub, "acme/private": None})
-    assert (report["models"], report["hub"], report["hub_missing"]) == (2, 1, ["acme/private"])
-    assert hub_text(report) == "1 of 2 hub models (1 without hub info)"                 # 단계 줄에 적히는 글
+    assert (report.models, report.hub, report.hub_missing) == (2, 1, ["acme/private"])
+    assert report.text() == "1 of 2 hub models (1 without hub info)"                 # 단계 줄에 적히는 글
     assert set(out["components"][1]) == {"bom-ref", "type", "name", "purl"}
 
 

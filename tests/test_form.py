@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from sure_aibom.cli import main
-from sure_aibom.engine.form import coverage_text, regulate
+from sure_aibom.engine.form import RegulationReport, regulate
 from sure_aibom.engine.validation import _validate_cdx
 
 SAMPLE = Path(__file__).parent / "data" / "merged_sample.cdx.json"
@@ -349,31 +349,30 @@ def test_report_counts_filled_regulation_fields_per_component_kind(form):
     bare["bom-ref"] = "bare"
     hub = dataset("pkg:huggingface/datasets/x", {"size": "10", "availability": "direct-download", "modality:0": "text"})
     local = dataset("data:local/d@", {"size": "5", "modality:0": "image", "statistics:0:type": "label:n_unique", "statistics:0:value": "2"}, hub=False)
-    report: dict = {}
+    report = RegulationReport()
     regulate(doc_of(full, bare, hub, local), form=form, report=report)
-    assert report["models"] == {"filled": 4, "total": 8}
-    assert report["datasets"] == {"filled": 6, "total": 10}                       # 허브 3/7 + 로컬 3/3
-    assert (report["filled"], report["total"]) == (10, 18)
-    assert coverage_text(report) == "10 of 18 filled (models 4/8, datasets 6/10)"   # 단계 줄에 적히는 글
+    assert (report.models_filled, report.models_total) == (4, 8)
+    assert (report.datasets_filled, report.datasets_total) == (6, 10)             # 허브 3/7 + 로컬 3/3
+    assert report.text() == "10 of 18 filled (models 4/8, datasets 6/10)"         # 단계 줄에 적히는 글
 
 
 def test_report_ignores_components_that_are_not_models_or_datasets():
     apt = {"type": "data", "name": "apt", "bom-ref": "apt"}                        # cdxgen 의 저장소 설정: data[] 없는 type=data
     lib = {"type": "library", "name": "numpy", "bom-ref": "numpy"}
-    report: dict = {}
+    report = RegulationReport()
     regulate(doc_of(apt, lib), report=report)
-    assert report == {"models": {"filled": 0, "total": 0}, "datasets": {"filled": 0, "total": 0}, "filled": 0, "total": 0}
-    assert coverage_text(report) == "nothing to fill"
+    assert report == RegulationReport()                                            # 센 것이 없어 처음 그대로다
+    assert report.text() == "nothing to fill"
 
 
-def test_coverage_text_names_only_the_kinds_that_have_fields_to_fill():
-    report: dict = {}
+def test_report_text_names_only_the_kinds_that_have_fields_to_fill():
+    report = RegulationReport()
     regulate(doc_of(model()), report=report)                                       # 모델뿐이면 datasets 괄호는 없다
-    assert coverage_text(report) == "0 of 4 filled (models 0/4)"
+    assert report.text() == "0 of 4 filled (models 0/4)"
 
 
 def test_report_logs_the_missing_fields_of_each_component(logs):
-    regulate(doc_of(model()), report={})
+    regulate(doc_of(model()), report=RegulationReport())
     assert logs == ["[form] m: 0/4 regulation fields filled, missing hyperparameters, parameterCount, inputs maxSize, technicalRequirements"]
 
 

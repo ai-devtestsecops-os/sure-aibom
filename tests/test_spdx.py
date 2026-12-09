@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from sure_aibom.engine.spdx import convert_spdx
+from sure_aibom.engine.spdx import convert_spdx, spdx_text
 from sure_aibom.engine.validation import _schema_for, _validate_spdx, detect_format, validate_doc
-from sure_aibom.utils.facts import Facts
+from sure_aibom.domain.facts import Facts
 
 NS = "urn:uuid:3b1f6c2e-8a4d-4c1e-9f7a-0d2b5e6a7c91"
 ROOT, BERT, REVIEWS, LOCAL, LIB, FILE, OS_REF = ("container:/acme-app:1.4.0@", "pkg:huggingface/acme/acme-bert", "pkg:huggingface/datasets/acme/reviews",
@@ -297,6 +297,11 @@ def test_ids_come_from_the_serial_number_and_bom_refs_and_the_output_is_determin
     without_serial = convert_spdx({k: v for k, v in doc.items() if k != "serialNumber"}, "v0.6")
     assert all(e["spdxId"].startswith("urn:uuid:") for e in without_serial["@graph"] if "spdxId" in e)
     assert _validate_spdx(once, "v0.6")
+
+
+def test_spdx_text_counts_elements_and_relationships_apart():
+    graph = [{"type": "CreationInfo"}, {"type": "SoftwareAgent"}, {"type": "software_Package"}, {"type": "Relationship"}]
+    assert spdx_text({"@graph": graph}) == "2 elements, 1 relationship"            # 단계 줄에 적히는 글. CreationInfo 는 요소로 세지 않는다
 
 
 def test_the_input_document_is_left_untouched():

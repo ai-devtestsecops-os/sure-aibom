@@ -11,7 +11,7 @@ import pytest
 import sure_aibom.engine.owasp_aibom_generator as owasp_aibom_generator
 import sure_aibom.engine.common.hub as hub_api
 from sure_aibom.engine.owasp_aibom_generator import (OWASP_SOURCES, _run_owasp_aibom_generator, _skip_reason,   # 바꿔 끼우기 전의 진짜 함수
-                                                     enrich_with_owasp_aibom_generator, owasp_text)
+                                                     OwaspReport, enrich_with_owasp_aibom_generator)
 from sure_aibom.engine.form import regulate
 from sure_aibom.engine.model import enrich_hub_models
 from sure_aibom.utils.exceptions import RunnerError
@@ -51,9 +51,9 @@ def test_nothing_to_enrich_is_left_alone(monkeypatch):
     stub(monkeypatch, RunnerError("불려서는 안 된다"))
     doc = doc_of({"bom-ref": "x", "type": "library", "name": "numpy"})
     before = json.dumps(doc)
-    report: dict = {}
+    report = OwaspReport()
     assert json.dumps(enrich_with_owasp_aibom_generator(doc, WORKDIR, report=report)) == before
-    assert report["skipped"] == "no Hugging Face models" and owasp_text(report) == "skipped: no Hugging Face models"
+    assert report.skipped == "no Hugging Face models" and report.text() == "skipped: no Hugging Face models"
 
 
 def test_offline_skips_without_running_anything(monkeypatch, logs):
@@ -63,10 +63,10 @@ def test_offline_skips_without_running_anything(monkeypatch, logs):
     logs.clear()
     doc = doc_of(bert_component())
     before = json.dumps(doc)
-    report: dict = {}
+    report = OwaspReport()
     assert json.dumps(enrich_with_owasp_aibom_generator(doc, WORKDIR, report=report)) == before
     assert [m for m in logs if "skipped" in m] == ["[enrich] aibom-generator skipped for 1 hub model: huggingface.co unreachable"]
-    assert report["skipped"] == "huggingface.co unreachable"
+    assert report.skipped == "huggingface.co unreachable"
 
 
 def test_skip_reason_checks_the_clone_before_the_network(tmp_path, monkeypatch):
@@ -94,17 +94,19 @@ def test_report_carries_the_first_line_of_each_failure(monkeypatch):
             raise RunnerError("aibom-generator exited with 1 for acme/other\nTraceback …")
         return {"bomFormat": "CycloneDX", "components": []}                     # 모델 컴포넌트가 없는 결과
     monkeypatch.setattr(owasp_aibom_generator, "_run_owasp_aibom_generator", run)
-    report: dict = {}
+    report = OwaspReport()
     enrich_with_owasp_aibom_generator(doc_of(bert_component(), {"bom-ref": other, "type": "machine-learning-model", "name": "other", "purl": other}),
                                       WORKDIR, report=report)
-    assert (report["models"], report["enriched"], sorted(report["failed"])) == (2, 0, ["acme/other", HF_ID])
-    assert report["errors"] == {HF_ID: "no model component in the aibom-generator output",
+    assert (report.models, report.enriched, sorted(report.failed)) == (2, 0, ["acme/other", HF_ID])
+    assert report.errors == {HF_ID: "no model component in the aibom-generator output",
                                 "acme/other": "aibom-generator exited with 1 for acme/other"}
-    assert owasp_text(report) == "0 of 2 hub models (2 failed)"                         # 단계 줄에 적히는 글
+    assert report.text() == "0 of 2 hub models (2 failed)"                         # 단계 줄에 적히는 글
+    assert report.warnings() == [f"{HF_ID}: no model component in the aibom-generator output",       # 그 아래에 적히는 줄
+                                 "acme/other: aibom-generator exited with 1 for acme/other"]
 
 
 def test_a_missing_working_directory_is_not_reported_as_a_missing_program():
-    from sure_aibom.engine.common.proc import run
+    from sure_aibom.utils.proc import run
     with pytest.raises(RunnerError, match="working directory not found: /nonexistent"):
         run(["python", "-c", "0"], cwd="/nonexistent")
 
@@ -138,10 +140,10 @@ def test_a_result_without_a_model_component_changes_nothing(monkeypatch):
 def test_only_regulation_sources_are_taken_from_owasp(monkeypatch, owasp):
     calls: list[str] = []
     stub(monkeypatch, owasp, calls)
-    report: dict = {}
+    report = OwaspReport()
     out = enrich_with_owasp_aibom_generator(doc_of(bert_component()), WORKDIR, report=report)
     comp = out["components"][0]
-    assert calls == [HF_ID] and report["enriched"] == 1 and owasp_text(report) == "1 hub model"
+    assert calls == [HF_ID] and report.enriched == 1 and report.text() == "1 hub model"
     props = card_props(comp)
     assert set(props) == KEPT and KEPT <= OWASP_SOURCES
     assert props["safetensors_total_parameters"] == "110106428"
@@ -171,9 +173,9 @@ def test_an_owasp_result_without_regulation_values_counts_as_failed(monkeypatch,
     stub(monkeypatch, defaults)
     doc = doc_of(bert_component())
     before = json.dumps(doc)
-    report: dict = {}
+    report = OwaspReport()
     assert json.dumps(enrich_with_owasp_aibom_generator(doc, WORKDIR, report=report)) == before
-    assert report["failed"] == [HF_ID] and report["errors"] == {HF_ID: "no regulation values in the aibom-generator output"}
+    assert report.failed == [HF_ID] and report.errors == {HF_ID: "no regulation values in the aibom-generator output"}
 
 
 def test_the_generator_is_listed_as_a_tool_only_when_its_values_are_used(monkeypatch, owasp):

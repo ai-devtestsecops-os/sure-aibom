@@ -1,8 +1,8 @@
 import pytest
 
 from sure_aibom.engine.common.component import identity
-from sure_aibom.engine.merge import merge
-from sure_aibom.utils.facts import Facts
+from sure_aibom.engine.merge import merge, merge_text
+from sure_aibom.domain.facts import Facts
 
 
 def _doc(components, dependencies=()):
@@ -182,6 +182,13 @@ def test_oci_labels_fill_the_container_root():
                                {"type": "website", "url": "https://acme.example/app"}, {"type": "documentation", "url": "https://acme.example/docs"}],
         "pedigree": {"ancestors": [{"type": "container", "name": "docker.io/library/debian:12-slim",
                                     "hashes": [{"alg": "SHA-256", "content": "d1" * 32}]}]}}
+
+
+def test_merge_text_is_the_number_of_components_after_merging():
+    numpy = {"type": "library", "name": "numpy", "purl": "pkg:pypi/numpy@1.26.4"}
+    requests = {"type": "library", "name": "requests", "purl": "pkg:pypi/requests@2.31.0"}
+    assert merge_text(merge([_doc([numpy]), _doc([dict(numpy)])])) == "1 component"             # 단계 줄에 적히는 글. 같은 키는 하나로 센다
+    assert merge_text(merge([_doc([numpy]), _doc([requests])])) == "2 components"
 
 
 def test_lifecycle_follows_the_target_kind_not_the_tools():

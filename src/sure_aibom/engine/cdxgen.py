@@ -22,9 +22,9 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote
 
 from ..utils.exceptions import RunnerError
+from ..utils.proc import load_json_file, run
 from .common.component import CDX_SPEC_VERSION, MODEL_TYPE
 from .common.licenses import license_entry
-from .common.proc import load_json_file, run
 
 MODELFILE_FORMAT = "modelfile"
 MODELFILE_LIMIT = 1024 ** 2                       # 이보다 큰 Modelfile 은 읽지 않는다
@@ -48,6 +48,11 @@ def run_cdxgen(target: str, workdir: Path, install_deps: bool = False) -> dict:
     if proc.returncode != 0:
         raise RunnerError(f"cdxgen exited with {proc.returncode}\n{proc.stderr[-2000:]}")
     return _tidy(load_json_file(out, "cdxgen"), root)
+
+
+def empty_bom() -> dict:
+    """cdxgen 이 문서를 내지 못했을 때 그 자리에 두는 빈 문서. 뒤 단계가 찾은 서비스와 데이터셋을 여기에 더한다."""
+    return {"components": []}
 
 
 def _tidy(doc: dict, root: Path) -> dict:

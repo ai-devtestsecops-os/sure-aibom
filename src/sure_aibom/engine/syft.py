@@ -21,8 +21,8 @@ import re
 from pathlib import Path
 
 from ..utils.exceptions import RunnerError
+from ..utils.proc import load_json_file, run
 from .common.component import CDX_SPEC_VERSION
-from .common.proc import load_json_file, run
 
 ENV = {"SYFT_COMPLIANCE_MISSING_VERSION": "keep"}
 

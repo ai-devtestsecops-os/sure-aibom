@@ -10,8 +10,8 @@ import shutil
 from pathlib import Path
 
 from ..utils.exceptions import RunnerError
-from .common.host import host_arch
-from .common.proc import run
+from ..utils.host import host_arch
+from ..utils.proc import run
 
 PULL_TOOLS = ("docker", "podman", "crane")           # syft 와 같은 순서: 데몬 → 레지스트리
 

@@ -222,9 +222,9 @@ def form_tool(path: str, value: str, consumed) -> set[str]:
 def traced_scan(argv: list[str]) -> tuple[dict, Tracker]:
     """cli.main(argv) 를 단계마다 가로채 돌린다. (최종 문서, Tracker) — 최종 문서의 컴포넌트에는 표지가 붙어 있다."""
     tracker = Tracker()
-    # 단계는 service/scan_service.py 의 scan 이 부르고, controller/scan_controller.py 는 scan 이 돌려준 문서를 파일로 쓴다
+    # 단계는 service/scan_service.py 의 scan 이 부르고, scan 이 끝에 write_json 으로 문서를 파일에 쓴다
     real = {n: getattr(scan_service, n) for n in ("run_syft", "run_cdxgen", "merge", "discover_services", "discover_datasets", "enrich_local_models",
-                                                  "enrich_hub_models", "enrich_with_owasp_aibom_generator", "regulate", "scan")}
+                                                  "enrich_hub_models", "enrich_with_owasp_aibom_generator", "regulate", "write_json")}
     final: dict = {}
 
     def raw_of(name, tool):
@@ -258,21 +258,19 @@ def traced_scan(argv: list[str]) -> tuple[dict, Tracker]:
                     tracker.attr["doc"].setdefault(path, {}).setdefault(v, set()).add(OWASP)
         return out
 
-    def scan(*a, **k):
-        """표지가 붙은 문서는 남겨 두고, controller 가 파일로 쓸 문서에서는 표지를 뗀다."""
-        result = real["scan"](*a, **k)
-        final["doc"] = result.doc
-        if result.doc is not None:
-            result.doc = copy.deepcopy(result.doc)
-            for c in result.doc.get("components") or []:
-                c.pop(MARK, None)
-        return result
+    def write_json(doc, path):
+        """표지가 붙은 문서는 남겨 두고, 파일로 쓸 문서에서는 표지를 뗀다."""
+        final["doc"] = doc
+        clean = copy.deepcopy(doc)
+        for c in clean.get("components") or []:
+            c.pop(MARK, None)
+        return real["write_json"](clean, path)
 
     patched = dict(run_syft=raw_of("run_syft", SYFT), run_cdxgen=raw_of("run_cdxgen", CDXGEN), merge=merge,
                    discover_services=staged("discover_services", lambda *_: {CLI}),
                    discover_datasets=staged("discover_datasets", lambda *_: {CLI}), enrich_local_models=staged("enrich_local_models", lambda *_: {CLI}),
                    enrich_hub_models=staged("enrich_hub_models", lambda *_: {CLI}), enrich_with_owasp_aibom_generator=enrich_with_owasp_aibom_generator,
-                   regulate=staged("regulate", form_tool), scan=scan)
+                   regulate=staged("regulate", form_tool), write_json=write_json)
     try:
         for name, fn in patched.items():
             setattr(scan_service, name, fn)
@@ -361,7 +359,7 @@ def spdx_site_sources(doc: dict, tracker: Tracker) -> dict[str, set[tuple[str, s
     변환기(sure-aibom)다. 공급자·작성자·라이선스 요소는 그것을 가리키는 컴포넌트로, 관계는 종류마다 CycloneDX 의 관계·계보·라이선스
     값으로, 루트의 builtTime 은 syft 가 읽은 이미지 라벨로 잇는다."""
     from sure_aibom.engine.spdx import AVAILABILITY, EXTERNAL_REF_TYPE, HASH_ALGORITHM, PRESENCE, PURPOSE_BY_TYPE, convert_spdx
-    from sure_aibom.utils.facts import _normalize_time
+    from sure_aibom.domain.facts import _normalize_time
 
     clean = copy.deepcopy(doc)
     for c in clean.get("components") or []:

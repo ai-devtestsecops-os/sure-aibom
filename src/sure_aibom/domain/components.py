@@ -1,8 +1,10 @@
-"""데이터셋 컴포넌트를 알아보는 함수와 상수. utils/counts.py 와 engine 이 같이 쓴다.
+"""데이터셋 컴포넌트를 알아보는 함수와 상수, 컴포넌트를 묶어 세는 함수. controller, service, engine 이 같이 쓴다.
 
-    is_dataset         D-BOM 으로 세는 컴포넌트인가 (utils/counts.py 와 engine/dataset.py 가 단계 줄과 요약 줄에서 셀 것을, engine/spdx.py 가
+    is_dataset         D-BOM 으로 세는 컴포넌트인가 (groups 와 engine/dataset.py 가 단계 줄과 요약 줄에서 셀 것을, engine/spdx.py 가
                        데이터셋 요소로 바꿀 것을 고를 때 쓴다)
     hf_dataset_id_of   허브 데이터셋이면 그 id (engine/dataset.py 가 이미 있는 데이터셋 컴포넌트를 id 로 찾을 때 쓴다)
+    groups             문서의 컴포넌트를 packages · models · datasets · files (· other) 로 묶어 센 글 ("4 packages, 1 file")
+                       (controller 가 끝의 Wrote 줄에, service 가 단계 줄에 쓴다)
 
 상수는 CycloneDX 의 데이터 컴포넌트 type 값과, 허브 id · 허브 데이터셋 주소의 모양이다. engine/dataset.py 가 데이터셋 컴포넌트를 만들고
 고칠 때, engine/form.py 가 데이터 컴포넌트를 고를 때 쓴다. HF_ID 는 모델 id 도 같은 모양이라 engine/model.py 도 쓴다.
@@ -20,6 +22,11 @@ HF_ID = re.compile(r"^[A-Za-z0-9][\w.-]*(?:/[A-Za-z0-9][\w.-]*)?$")
 HF_DATASET_PURL_PREFIX = "pkg:huggingface/datasets/"   # 허브 데이터셋 purl 의 앞머리. 뒤에 id 가 온다
 HF_DATASET_PURL = re.compile(rf"^{re.escape(HF_DATASET_PURL_PREFIX)}(?P<id>[^@?#]+)")
 HF_DATASET_URL = re.compile(r"^https?://huggingface\.co/datasets/(?P<id>[^?#]+?)/?$")
+
+# ── 요약의 묶음 ──────────────────────────────────────────────────────────────
+# CycloneDX type → S/M/D 와 파일. 목록에 없는 type(library, application, operating-system …)은 packages
+_GROUP_ORDER = ("packages", "models", "datasets", "files", "other")
+_SINGULAR = {"packages": "package", "models": "model", "datasets": "dataset", "files": "file", "other": "other"}
 
 
 def is_dataset(comp: dict) -> bool:
@@ -53,3 +60,24 @@ def hf_dataset_id_of(comp: dict) -> str | None:
         if m and HF_ID.match(hf_id := m["id"].removeprefix("datasets/")):
             return hf_id
     return None
+
+
+def groups(doc: dict, skip: tuple[str, ...] = ()) -> str:
+    """문서의 컴포넌트를 packages · models · datasets · files (· other) 로 묶어 센다. 0 인 묶음은 뺀다."""
+    counts = dict.fromkeys(_GROUP_ORDER, 0)
+    for c in doc.get("components") or []:
+        counts[_group_of(c)] += 1
+    parts = [f"{n} {_SINGULAR[g] if n == 1 else g}" for g, n in counts.items() if n and g not in skip]
+    return ", ".join(parts) or "nothing found"
+
+
+def _group_of(comp: dict) -> str:
+    """packages(S-BOM) · models(M-BOM) · datasets(D-BOM) · files, 그 어디도 아닌 type=data (cdxgen 의 apt 저장소 설정) 는 other."""
+    kind = comp.get("type")
+    if kind == "machine-learning-model":
+        return "models"
+    if kind == "file":
+        return "files"
+    if kind == "data":
+        return "datasets" if is_dataset(comp) else "other"
+    return "packages"

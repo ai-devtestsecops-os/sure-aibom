@@ -436,6 +436,25 @@ def test_one_failing_tool_still_writes_the_bom_but_exits_2(tmp_path, monkeypatch
     assert any(c["name"] == "m" for c in json.loads(out.read_text())["components"])             # 부분 BOM 은 남는다
 
 
+def test_a_tool_output_that_is_not_json_fails_that_step_and_the_scan_exits_2(tmp_path, monkeypatch, capsys):
+    """syft 가 중간에서 끊긴 JSON 을 쓰고 정상 종료하면 traceback 이 아니라 그 단계의 실패로 알리고, 만든 만큼은 쓰고 2 로 끝낸다."""
+    import sure_aibom.cli as cli
+    import sure_aibom.engine.syft as syft
+
+    def run(cmd, **kw):
+        Path(cmd[cmd.index("-o") + 1].split("=", 1)[1]).write_text('{"bomFormat": "CycloneDX", "components": [', encoding="utf-8")
+        return type("P", (), {"returncode": 0, "stderr": ""})()
+    monkeypatch.setattr(syft, "run", run)
+    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
+        {"bom-ref": "m", "type": "machine-learning-model", "name": "m", "purl": "pkg:generic/m"}]})
+    out = tmp_path / "bom.json"
+    assert cli.main(["scan", str(FIXTURE), "-o", str(out)]) == 2
+    err = capsys.readouterr().err.splitlines()[1:]                                 # 첫 줄은 형식·입력 안내
+    assert err[0].startswith("[sure-aibom] Generating S-BOM (syft)") and "failed: syft produced an output file that is not valid JSON (" in err[0]
+    assert err[-1] == "[sure-aibom] error: syft failed, so the BOM is incomplete"
+    assert any(c["name"] == "m" for c in json.loads(out.read_text())["components"])             # 부분 BOM 은 남는다
+
+
 def test_when_both_tools_fail_nothing_is_written_and_the_scan_exits_2(tmp_path, monkeypatch, capsys):
     """syft·cdxgen 이 둘 다 BOM 을 내지 못하면 뒤 단계를 돌리지 않고, 파일도 쓰지 않고, 2 로 끝낸다."""
     import sure_aibom.cli as cli
