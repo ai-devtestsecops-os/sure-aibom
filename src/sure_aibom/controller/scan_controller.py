@@ -27,7 +27,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
     set_verbose(getattr(args, "verbose", False))                   # -v: 모듈의 항목별 로그(건너뛴 것, 버린 값, 빈 필드)도 찍는다
     result = scan_service.scan(target, args.data, args.format, spec, args.output)
 
-    # 오류: BOM 을 만들지 못했으면(입력 오류, syft·cdxgen 둘 다 실패) service 가 돌려준 이유를 찍고 끝낸다
+    # 오류: BOM 을 만들지 못했거나 쓰지 못했으면(입력 오류, syft·cdxgen 둘 다 실패, -o 경로에 쓰지 못함) service 가 돌려준 이유를 찍고 끝낸다
     for error in result.errors:
         log(f"[sure-aibom] error: {error}")
     if result.errors:

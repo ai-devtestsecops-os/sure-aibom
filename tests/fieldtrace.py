@@ -264,7 +264,7 @@ def traced_scan(argv: list[str]) -> tuple[dict, Tracker]:
         clean = copy.deepcopy(doc)
         for c in clean.get("components") or []:
             c.pop(MARK, None)
-        real["write_json"](clean, path)
+        return real["write_json"](clean, path)
 
     patched = dict(run_syft=raw_of("run_syft", SYFT), run_cdxgen=raw_of("run_cdxgen", CDXGEN), merge=merge,
                    discover_services=staged("discover_services", lambda *_: {CLI}),

@@ -152,3 +152,14 @@ def test_scan_without_an_output_path_writes_the_bom_to_stdout(tmp_path, monkeypa
     captured = capsys.readouterr()
     assert [c["name"] for c in json.loads(captured.out)["components"]] == ["numpy"]
     assert captured.err.splitlines()[-1].startswith("[sure-aibom] Wrote stdout (1 component: ")
+
+
+def test_scan_reports_an_output_path_it_cannot_write(tmp_path, monkeypatch, capsys):
+    """-o 경로에 쓸 수 없으면(그 이름의 폴더가 있다) 그 이유 한 줄을 찍고 2 로 끝낸다. Wrote 줄은 찍지 않는다."""
+    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    (tmp_path / "out").mkdir()
+    assert main(["scan", str(tmp_path), "-o", str(tmp_path / "out")]) == 2
+    err = capsys.readouterr().err.splitlines()
+    assert err[-1].startswith(f"[sure-aibom] error: cannot write {tmp_path / 'out'} (")
+    assert not any(line.startswith("[sure-aibom] Wrote") for line in err)

@@ -10,7 +10,7 @@ utils/log.py 의 log(줄)로 알린다.
             OWASP aibom-generator 는 engine/owasp_aibom_generator.py 다 (enrich_with_owasp_aibom_generator)
 
 입력에 문제가 있거나 syft·cdxgen 이 둘 다 BOM 을 내지 못하면 문서 없이 errors 만 돌려준다.
-BOM 은 utils/json_file.py 의 write_json 으로 쓴다 (경로를 받았으면 그 파일에, 아니면 표준출력에).
+BOM 은 utils/json_file.py 의 write_json 으로 쓴다 (경로를 받았으면 그 파일에, 아니면 표준출력에). 파일에 쓰지 못해도 errors 만 돌려준다.
 syft·cdxgen 가운데 하나라도 실패하면 만든 만큼은 돌려주고 failed 에 적는다 (CLI 는 종료 코드 2 로 끝낸다).
 """
 from __future__ import annotations
@@ -47,15 +47,15 @@ STAGE_WIDTH = 42                                   # 단계 이름 뒤 점선까
 
 @dataclass
 class ScanResult:
-    doc: dict | None = None                           # 내보낸 문서. --format spdx 면 SPDX. 만들지 못했으면 None
+    doc: dict | None = None                           # 내보낸 문서. --format spdx 면 SPDX. 만들지 못했거나 쓰지 못했으면 None
     bom: dict | None = None                           # 다 만든 CycloneDX 문서. 요약은 이것을 센다
-    errors: list[str] = field(default_factory=list)   # 문서를 만들지 못한 이유 (입력 오류, syft·cdxgen 둘 다 실패)
+    errors: list[str] = field(default_factory=list)   # 문서를 만들지 못했거나 쓰지 못한 이유 (입력 오류, syft·cdxgen 둘 다 실패, 파일에 쓰지 못함)
     failed: list[str] = field(default_factory=list)   # 실패한 단계 (syft, cdxgen, pulling image, unpacking image)
 
 
 def scan(target: str, data: list[str], fmt: str, spec: str, output: str | None) -> ScanResult:
     """입력을 확인하고 단계를 차례로 돌려 BOM 을 만들어 쓴다. output 은 BOM 을 쓸 파일 경로이고, None 이면 표준출력에 쓴다.
-    입력에 문제가 있거나 syft·cdxgen 이 둘 다 BOM 을 내지 못하면 errors 만 돌려준다.
+    입력에 문제가 있거나, syft·cdxgen 이 둘 다 BOM 을 내지 못하거나, BOM 을 파일에 쓰지 못하면 errors 만 돌려준다.
     단계마다 stage 로 한 줄씩 찍는다. 항목별 내용은 찍지 않고, 사용자가 할 일이 있는 것(건너뜀·실패)만 그 줄에 붙인다."""
     # 입력 확인: 도구를 돌리기 전에 본다 (경로로 준 대상이 있는가, --data 경로가 있는가, --data 허브 리비전이 있는가).
     # 대상에서 걸리면 --data 는 보지 않는다. 문제가 없으면 시작 줄을 찍는다
@@ -163,8 +163,10 @@ def scan(target: str, data: list[str], fmt: str, spec: str, output: str | None) 
             out_doc = convert_spdx(merged, spec, facts=facts)
             stage(f"Converting to {SPEC_BY_FORMAT[fmt][spec].name}", spdx_text(out_doc))
 
-        # BOM 쓰기: 받은 경로의 파일에, 경로를 받지 않았으면 표준출력에 쓴다
-        write_json(out_doc, output)
+        # BOM 쓰기: 받은 경로의 파일에, 경로를 받지 않았으면 표준출력에 쓴다. 파일에 쓰지 못하면 그 이유를 errors 에 담아 끝낸다
+        error = write_json(out_doc, output)
+        if error is not None:
+            return ScanResult(errors=[error], failed=failed)
         return ScanResult(doc=out_doc, bom=merged, failed=failed)
 
 

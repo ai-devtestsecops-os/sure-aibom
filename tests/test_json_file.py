@@ -14,6 +14,13 @@ def test_write_json_without_a_path_writes_to_stdout(capsys):
     assert captured.out == '{\n  "a": 1\n}\n' and captured.err == ""
 
 
+def test_write_json_returns_the_reason_it_could_not_write(tmp_path):
+    assert write_json({"a": 1}, str(tmp_path / "bom.json")) is None               # 썼으면 None
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    for path in (tmp_path, tmp_path / "file" / "bom.json"):                       # 그 이름의 폴더가 있다, 윗 경로가 파일이다
+        assert write_json({"a": 1}, str(path)).startswith(f"cannot write {path} (")
+
+
 def test_read_json_returns_the_value_or_the_reason_it_could_not_be_read(tmp_path):
     good = tmp_path / "good.json"
     good.write_text('{"a": 1}', encoding="utf-8")
