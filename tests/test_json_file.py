@@ -20,6 +20,8 @@ def test_read_json_returns_the_value_or_the_reason_it_could_not_be_read(tmp_path
     assert read_json(str(good)) == ({"a": 1}, None)
     broken = tmp_path / "broken.json"
     broken.write_text("{", encoding="utf-8")
-    for path in (tmp_path / "nope.json", broken):                               # 없는 파일, JSON 이 아닌 파일
+    utf16 = tmp_path / "utf16.json"
+    utf16.write_text('{"a": 1}', encoding="utf-16")
+    for path in (tmp_path / "nope.json", broken, utf16):                        # 없는 파일, JSON 이 아닌 파일, UTF-8 이 아닌 파일
         value, error = read_json(str(path))
         assert value is None and error.startswith(f"cannot read {path} (")

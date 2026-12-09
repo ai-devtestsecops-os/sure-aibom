@@ -11,11 +11,11 @@ from pathlib import Path
 
 
 def read_json(path: str) -> tuple[object, str | None]:
-    """JSON 파일을 읽는다. 돌려주는 것은 (읽은 값, None) 이고, 파일을 읽지 못하거나 JSON 이 아니면 (None, 오류 문구) 다."""
+    """JSON 파일을 읽는다. 돌려주는 것은 (읽은 값, None) 이고, 파일을 열지 못하거나 UTF-8 이 아니거나 JSON 이 아니면 (None, 오류 문구) 다."""
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f), None
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
         return None, f"cannot read {path} ({e})"
 
 

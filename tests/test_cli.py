@@ -132,10 +132,12 @@ def test_validate_refuses_a_spec_of_the_other_format(tmp_path, capsys):
 
 
 def test_validate_reports_a_file_it_cannot_read(tmp_path, capsys):
-    """파일이 없거나 JSON 이 아니면 그 이유 한 줄만 찍고 2 로 끝낸다 (형식을 모른다는 줄은 찍지 않는다)."""
+    """파일이 없거나, JSON 이 아니거나, UTF-8 이 아니면 그 이유 한 줄만 찍고 2 로 끝낸다 (형식을 모른다는 줄은 찍지 않는다)."""
     broken = tmp_path / "broken.json"
     broken.write_text("{", encoding="utf-8")
-    for path in (tmp_path / "nope.json", broken):
+    utf16 = tmp_path / "utf16.json"
+    utf16.write_text('{"bomFormat": "CycloneDX"}', encoding="utf-16")
+    for path in (tmp_path / "nope.json", broken, utf16):
         assert main(["validate", str(path)]) == 2
         err = capsys.readouterr().err.splitlines()
         assert len(err) == 1 and err[0].startswith(f"[sure-aibom] error: cannot read {path} (")
