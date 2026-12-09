@@ -8,4 +8,5 @@
     counts.py           단계 줄과 요약 줄에 개수를 적는 글 (수에 낱말 붙이기, 컴포넌트 묶어 세기)
     facts.py            CycloneDX 에 자리가 없어 메모리로만 들고 가는 값
     dataset_utils.py    데이터셋 컴포넌트를 알아보는 함수와 상수
+    json_file.py        JSON 파일 읽기와 쓰기
 """

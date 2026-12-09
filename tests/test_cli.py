@@ -1,4 +1,5 @@
 """cli — 도움말 한 장과 인자 처리. 도구를 돌리지 않는다."""
+import json
 import re
 from pathlib import Path
 
@@ -128,3 +129,24 @@ def test_validate_refuses_a_spec_of_the_other_format(tmp_path, capsys):
     neither.write_text('{"hello": 1}', encoding="utf-8")
     assert main(["validate", str(neither), "--spec", "1.7"]) == 2
     assert "not a CycloneDX or SPDX document" in capsys.readouterr().err
+
+
+def test_validate_reports_a_file_it_cannot_read(tmp_path, capsys):
+    """파일이 없거나 JSON 이 아니면 그 이유 한 줄만 찍고 2 로 끝낸다 (형식을 모른다는 줄은 찍지 않는다)."""
+    broken = tmp_path / "broken.json"
+    broken.write_text("{", encoding="utf-8")
+    for path in (tmp_path / "nope.json", broken):
+        assert main(["validate", str(path)]) == 2
+        err = capsys.readouterr().err.splitlines()
+        assert len(err) == 1 and err[0].startswith(f"[sure-aibom] error: cannot read {path} (")
+
+
+def test_scan_without_an_output_path_writes_the_bom_to_stdout(tmp_path, monkeypatch, capsys):
+    """-o 를 주지 않으면 BOM 은 표준출력으로 나가고, 단계 줄과 요약 줄은 표준에러로 나간다."""
+    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
+        {"bom-ref": "pkg:pypi/numpy@1.0", "type": "library", "name": "numpy", "version": "1.0", "purl": "pkg:pypi/numpy@1.0"}]})
+    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    assert main(["scan", str(tmp_path)]) == 0
+    captured = capsys.readouterr()
+    assert [c["name"] for c in json.loads(captured.out)["components"]] == ["numpy"]
+    assert captured.err.splitlines()[-1].startswith("[sure-aibom] Wrote stdout (1 component: ")

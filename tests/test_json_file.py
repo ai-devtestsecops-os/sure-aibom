@@ -1,0 +1,25 @@
+"""json_file — JSON 파일 읽기와 쓰기. 임시 폴더의 파일과 표준출력으로 확인한다."""
+from sure_aibom.utils.json_file import read_json, write_json
+
+
+def test_write_json_writes_the_file_and_makes_missing_folders(tmp_path):
+    out = tmp_path / "a" / "b" / "bom.json"
+    write_json({"이름": "값"}, str(out))
+    assert out.read_text(encoding="utf-8") == '{\n  "이름": "값"\n}\n'            # 두 칸 들여쓰기, 한글은 그대로, 끝에 줄바꿈
+
+
+def test_write_json_without_a_path_writes_to_stdout(capsys):
+    write_json({"a": 1}, None)
+    captured = capsys.readouterr()
+    assert captured.out == '{\n  "a": 1\n}\n' and captured.err == ""
+
+
+def test_read_json_returns_the_value_or_the_reason_it_could_not_be_read(tmp_path):
+    good = tmp_path / "good.json"
+    good.write_text('{"a": 1}', encoding="utf-8")
+    assert read_json(str(good)) == ({"a": 1}, None)
+    broken = tmp_path / "broken.json"
+    broken.write_text("{", encoding="utf-8")
+    for path in (tmp_path / "nope.json", broken):                               # 없는 파일, JSON 이 아닌 파일
+        value, error = read_json(str(path))
+        assert value is None and error.startswith(f"cannot read {path} (")
