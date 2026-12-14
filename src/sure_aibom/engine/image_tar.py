@@ -32,15 +32,18 @@ ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 
 # ── .tar → 디렉터리 ───────────────────────────────────────────────────────────
 
-def unpack_image(tar_path: Path | None, workdir: Path, failed: list[str]) -> tuple[str | None, str | None]:
-    """이미지 풀기 단계. 이미지 tar 를 workdir/rootfs 에 풀고 단계 줄을 찍는다. (푼 폴더, tar 에 적힌 이미지 이름) 을 돌려준다.
-    tar_path 가 None 이면(이미지를 받지 못했으면) 풀지 않고 (None, None) 을 돌려준다.
+def unpack_image(source: str | None, workdir: Path, failed: list[str]) -> tuple[str | None, str | None]:
+    """이미지 풀기 단계. source 가 이미지 tar 일 때만 한다. tar 를 workdir/rootfs 에 풀고 단계 줄을 찍고, (푼 폴더, tar 에 적힌 이미지 이름) 을 돌려준다.
+    source 는 이미지 받기 단계가 돌려준 것으로, 디렉터리, 이미지 tar 의 경로, 또는 None 이다.
+    디렉터리면 풀 것이 없어 (그 디렉터리, None) 을, None 이면(이미지를 받지 못했으면) (None, None) 을 돌려준다.
     풀지 못하면 실패한 단계 줄을 찍고, failed 에 "unpacking image" 를 적고, (None, None) 을 돌려준다."""
-    if tar_path is None:
+    if source is None:
         return None, None
+    if Path(source).is_dir():
+        return source, None
     rootfs = workdir / "rootfs"
     try:
-        layers, name = _extract_layers(tar_path, rootfs)
+        layers, name = _extract_layers(Path(source), rootfs)
     except ImageExtractionError as e:
         stage_failed("Unpacking image", e)
         failed.append("unpacking image")

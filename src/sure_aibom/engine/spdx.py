@@ -96,11 +96,11 @@ def convert_to_spdx(doc: dict, spec: str = SPEC_VERSION, facts: Facts | None = N
     if spec not in SPEC_BY_FORMAT["spdx"]:
         raise ValueError(f"spec 은 {tuple(SPEC_BY_FORMAT['spdx'])} 중 하나여야 한다: {spec!r}")
     out = _Converter(doc, spec, facts).run()
-    stage(f"Converting to {SPEC_BY_FORMAT['spdx'][spec].name}", spdx_text(out))
+    stage(f"Converting to {SPEC_BY_FORMAT['spdx'][spec].name}", _spdx_text(out))
     return out
 
 
-def spdx_text(doc: dict) -> str:
+def _spdx_text(doc: dict) -> str:
     """단계 줄에 적을 SPDX 변환의 결과. 바꾼 문서의 요소 수와 관계 수다. "24 elements, 31 relationships"."""
     graph = doc["@graph"]
     elements = sum(1 for e in graph if e["type"] not in ("CreationInfo", "Relationship"))

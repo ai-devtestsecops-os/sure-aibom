@@ -1,11 +1,11 @@
-"""scan 의 단계 순서. 명령줄 인자를 받지 않는다. 단계는 모두 engine 의 파일이고, 여기서는 spec 고르기, 경로의 ~ 펼치기, 시작 줄, 단계의 순서,
+"""scan 의 단계 순서. 명령줄 인자를 받지 않는다. 단계는 모두 engine 의 파일이고, 여기서는 spec 고르기, 시작 줄, 단계의 순서,
 다 만든 BOM 쓰기, 어떻게 끝났는지를 담은 결과(domain/result.py 의 Result) 돌려주기만 맡는다.
 
 controller/scan_controller.py 가 받은 옵션을 넘기며 scan 을 한 번 부르고, scan 이 돌려준 Result 를 줄로 찍고 종료 코드로 바꾼다.
 단계 줄과 경고 줄은 engine 의 단계 함수가 자기 단계를 마치며 찍는다 (engine/common/stage.py). 실패할 수 있는 단계(syft, 이미지 받기, 이미지 풀기, cdxgen)는
 실패한 이름을 적을 목록을 받는다.
 
-    scan    spec 고르기(주지 않았으면 그 형식의 기본, 그 형식의 것이 아니면 끝) → 경로 펼치기(대상, --data, BOM 을 쓸 경로의 ~)
+    scan    spec 고르기(주지 않았으면 그 형식의 기본, 그 형식의 것이 아니면 끝)
             → 입력 확인(대상 경로, --data 경로, --data 허브 리비전)
             → S-BOM(syft) → 이미지 받기·풀기 → M-BOM(cdxgen) → AI 서비스
             → M-BOM 보강(로컬 모델, 허브 모델, OWASP) → D-BOM → 병합 → 규제 필드 → SPDX 변환 (--format spdx 일 때만) → BOM 쓰기 → 요약
@@ -15,7 +15,7 @@ controller/scan_controller.py 가 받은 옵션을 넘기며 scan 을 한 번 �
 
 준 spec 이 그 형식의 것이 아니거나, 입력에 문제가 있거나, syft·cdxgen 이 둘 다 BOM 을 내지 못하면 그 이유를 errors 에 담아 ERROR 로 돌려준다.
 BOM 은 utils/json_file.py 의 write_json 으로 쓴다 (경로를 받았으면 그 파일에, 아니면 표준출력에). 파일에 쓰지 못해도 그 이유를 담아 ERROR 로 돌려준다.
-spec, 입력, 쓰기의 문제는 그것을 찾은 곳이 StopError 로 던지고 (utils/exceptions.py), scan 이 한 곳에서 받아 결과로 바꾼다.
+이 문제들은 그것을 찾은 곳이 StopError 로 던지고 (utils/exceptions.py. syft·cdxgen 이 둘 다 실패한 것은 scan 이 던진다), scan 이 한 곳에서 받아 결과로 바꾼다.
 syft·cdxgen 가운데 하나라도 실패하면 만든 만큼은 쓰고, 요약 글과 모자란 BOM 이라는 이유를 같이 담아 ERROR 로 돌려준다.
 """
 from __future__ import annotations
@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 
 from ..domain.facts import Facts
-from ..domain.formats import SPEC_BY_FORMAT, pick_spec
+from ..domain.formats import SPEC_BY_FORMAT, resolve_spec
 from ..domain.result import ERROR, OK, Result
 from ..engine.ai_service import discover_services
 from ..engine.cdxgen import empty_bom, generate_mbom
@@ -37,25 +37,21 @@ from ..engine.model import enrich_hub_models, enrich_local_models
 from ..engine.owasp_aibom_generator import enrich_with_owasp_aibom_generator
 from ..engine.spdx import convert_to_spdx
 from ..engine.syft import generate_sbom
-from ..engine.target import check_target, is_archive, scan_root
+from ..engine.target import check_target, scan_root
 from ..utils.exceptions import StopError
 from ..utils.json_file import write_json
 from ..utils.log import log
-from ..utils.paths import expand_user
 
 
 def scan(target: str, data: list[str], fmt: str, spec: str | None, output: str | None) -> Result:
     """입력을 확인하고 단계를 차례로 돌려 BOM 을 만들어 쓰고, 어떻게 끝났는지를 Result 로 돌려준다. output 은 BOM 을 쓸 파일 경로이고, None 이면 표준출력에 쓴다.
-    spec 을 주지 않으면 CycloneDX 는 1.7, SPDX 는 3.0.1 로 만든다. target, data, output 의 경로는 맨 앞의 ~ 를 홈 폴더로 펼쳐서 쓴다.
+    spec 을 주지 않으면 CycloneDX 는 1.7, SPDX 는 3.0.1 로 만든다.
     준 spec 이 그 형식의 것이 아니거나, 입력에 문제가 있거나, syft·cdxgen 이 둘 다 BOM 을 내지 못하거나, BOM 을 파일에 쓰지 못하면 그 이유를 errors 에 담아 ERROR 로 돌려준다.
     syft·cdxgen 가운데 하나라도 실패하면 BOM 을 쓰고도 ERROR 다 (CI 가 모자란 BOM 을 성공으로 넘기지 않게). 그 밖에는 OK 다.
     BOM 을 썼으면 요약 글(Wrote ...)을 message 에 담는다. 단계마다 한 줄씩 찍는다. 항목별 내용은 찍지 않고, 사용자가 할 일이 있는 것(건너뜀·실패)만 단계 줄에 붙인다."""
     try:
         # spec 고르기: 주지 않았으면 그 형식의 기본 spec 을 쓴다. 준 spec 이 그 형식의 것이 아니면 StopError 다
-        spec = pick_spec(fmt, spec)
-
-        # 경로 펼치기: target, data, output 의 값 맨 앞의 ~ 를 홈 폴더로 펼친다. ~ 로 시작하지 않는 값(이미지 이름, hf://...)은 그대로다
-        target, data, output = expand_user(target), [expand_user(d) for d in data], expand_user(output)
+        spec = resolve_spec(fmt, spec)
 
         # 입력 확인: 도구를 돌리기 전에 본다 (경로로 준 대상이 있는가, --data 경로가 있는가, --data 허브 리비전이 있는가).
         # 대상에서 걸리면 --data 는 보지 않는다. 문제가 있으면 StopError 이고, 없으면 시작 줄을 찍는다
@@ -70,20 +66,18 @@ def scan(target: str, data: list[str], fmt: str, spec: str | None, output: str |
             # S-BOM (syft): syft 가 낸 문서. 실패하면 None 이고 다음 단계로 간다
             sbom = generate_sbom(target, workdir, failed)
 
-            # 이미지 받기·풀기: 대상이 디렉터리가 아닐 때만 한다. 이미지는 syft 만 그대로 읽고, M-BOM·D-BOM 단계는 이미지를 푼 디렉터리에 대해 돌린다 (engine/image_tar.py 참고).
-            # .tar 로 줬으면 그 파일을, 이름으로 줬으면 받은 tar 를 푼다. 받지 못했거나 풀지 못했으면 볼 디렉터리가 없다 (None)
-            scan_dir: str | None = target                             # cdxgen·AI 서비스·D-BOM 이 볼 디렉터리. 디렉터리면 그 경로, 이미지면 푼 폴더, 못 풀면 None
-            image_name: str | None = None                             # tar 에 적힌 이미지 이름 (예: aiapp:demo). 루트 컴포넌트 이름이 된다
-            if not Path(target).is_dir():
-                tar = Path(target) if is_archive(target) else pull_image(target, workdir, failed)
-                scan_dir, image_name = unpack_image(tar, workdir, failed)
+            # 이미지 받기·풀기: 대상이 이미지일 때만 한다. 이름으로 줬으면 tar 로 받고, tar 면 디렉터리로 푼다. 대상이 디렉터리면 두 단계 모두 그대로 돌려준다.
+            # 이미지는 syft 만 그대로 읽고, M-BOM·D-BOM 단계는 이미지를 푼 디렉터리에 대해 돌린다 (engine/image_tar.py 참고)
+            source = pull_image(target, workdir, failed)                  # 디렉터리나 이미지 tar 의 경로. 이미지를 받지 못하면 None
+            scan_dir, image_name = unpack_image(source, workdir, failed)  # scan_dir: cdxgen·AI 서비스·D-BOM 이 볼 디렉터리. 디렉터리면 그 경로, 이미지면 푼 폴더, 못 풀면 None.
+                                                                          # image_name: tar 에 적힌 이미지 이름 (예: aiapp:demo). 루트 컴포넌트 이름이 된다
 
             # M-BOM (cdxgen): cdxgen 이 낸 문서. 병합 앞의 단계들이 이 문서를 고친다. 볼 디렉터리가 없어 건너뛰었거나 실패하면 None 이다
             ai_bom = generate_mbom(scan_dir, workdir, failed)
 
             # 둘 다 실패: syft 와 cdxgen 이 모두 문서를 내지 못했으면 뒤 단계를 하지 않고 끝낸다. 하나라도 있으면 계속한다
             if sbom is None and ai_bom is None:
-                return Result(ERROR, errors=["neither syft nor cdxgen produced a BOM"])
+                raise StopError("neither syft nor cdxgen produced a BOM")
             if ai_bom is None:
                 ai_bom = empty_bom()                                  # cdxgen 이 없어도 --data 와 코드에서 찾는 데이터셋, SDK 로 부르는 서비스는 만든다
 
@@ -114,7 +108,7 @@ def scan(target: str, data: list[str], fmt: str, spec: str | None, output: str |
             # BOM 쓰기: 받은 경로의 파일에, 경로를 받지 않았으면 표준출력에 쓴다. 파일에 쓰지 못하면 StopError 다
             write_json(out_doc, output)
     except StopError as e:
-        # 더 진행할 수 없는 문제: 문제를 찾은 곳이 던진 이유를 돌려주고 끝낸다
+        # 더 진행할 수 없는 문제: 문제를 찾은 곳(여기나 부른 함수)이 던진 이유를 돌려주고 끝낸다
         return Result(ERROR, errors=e.reasons)
 
     # 결과: 요약 글 한 줄을 담는다. 단계 줄들을 더하지 않고 다 만든 BOM 을 다시 센다 (병합·별칭 합치기로 줄어든 만큼이 여기 반영된다).

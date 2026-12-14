@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from sure_aibom.engine.spdx import convert_to_spdx, spdx_text
+from sure_aibom.engine.spdx import convert_to_spdx, _spdx_text
 from sure_aibom.engine.validation import _schema_for, _validate_spdx, detect_format, validate_doc
 from sure_aibom.domain.facts import Facts
 
@@ -301,7 +301,7 @@ def test_ids_come_from_the_serial_number_and_bom_refs_and_the_output_is_determin
 
 def test_spdx_text_counts_elements_and_relationships_apart():
     graph = [{"type": "CreationInfo"}, {"type": "SoftwareAgent"}, {"type": "software_Package"}, {"type": "Relationship"}]
-    assert spdx_text({"@graph": graph}) == "2 elements, 1 relationship"            # 단계 줄에 적히는 글. CreationInfo 는 요소로 세지 않는다
+    assert _spdx_text({"@graph": graph}) == "2 elements, 1 relationship"            # 단계 줄에 적히는 글. CreationInfo 는 요소로 세지 않는다
 
 
 def test_the_input_document_is_left_untouched():

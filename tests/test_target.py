@@ -1,8 +1,9 @@
 """target — 스캔 대상이 디렉터리인지, 이미지 .tar 인지, 이미지 이름인지 가린다. 도구를 돌리지 않는다."""
 import pytest
 
-from sure_aibom.engine.target import check_target, is_archive, scan_root
+from sure_aibom.engine.target import check_target, scan_root
 from sure_aibom.utils.exceptions import StopError
+from sure_aibom.utils.paths import is_archive
 
 
 def test_is_archive():

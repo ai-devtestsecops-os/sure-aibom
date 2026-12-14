@@ -8,12 +8,14 @@
 
 class StopError(Exception):
     """명령을 더 진행할 수 없는 문제. reasons 는 그 이유들이고, 이유마다 오류 줄 하나가 된다.
-    받는 곳은 service 의 scan 과 validate 다 (service/scan_service.py, service/validate_service.py). 던지는 곳은 다섯이다.
-        domain/formats.py    pick_spec         준 spec 이 그 형식의 것이 아닐 때
-        engine/target.py     check_target      경로로 준 대상이 없을 때
-        engine/dataset.py    check_data_args   --data 값의 꼴이 틀렸거나, 로컬 경로가 없거나, 허브 데이터셋의 리비전이 허브에 없을 때
-        utils/json_file.py   read_json         파일을 열지 못하거나, UTF-8 이 아니거나, JSON 이 아닐 때
-        utils/json_file.py   write_json        파일에 쓰지 못할 때 (권한이 없거나 그 이름의 폴더가 있을 때)"""
+    받는 곳은 service 의 scan 과 validate 다 (service/scan_service.py, service/validate_service.py). 던지는 곳은 일곱이다.
+        domain/formats.py             resolve_spec      준 spec 이 그 형식의 것이 아닐 때
+        engine/target.py              check_target      경로로 준 대상이 없을 때
+        engine/dataset.py             check_data_args   --data 값의 꼴이 틀렸거나, 로컬 경로가 없거나, 허브 데이터셋의 리비전이 허브에 없을 때
+        utils/json_file.py            read_json         파일을 열지 못하거나, UTF-8 이 아니거나, JSON 이 아닐 때
+        utils/json_file.py            write_json        파일에 쓰지 못할 때 (권한이 없거나 그 이름의 폴더가 있을 때)
+        service/scan_service.py       scan              syft 와 cdxgen 이 둘 다 문서를 내지 못했을 때
+        service/validate_service.py   validate          문서가 CycloneDX 도 SPDX 도 아닐 때"""
 
     def __init__(self, *reasons: str) -> None:
         super().__init__("; ".join(reasons))

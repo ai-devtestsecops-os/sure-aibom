@@ -28,15 +28,10 @@ FORMATS = tuple(SPEC_BY_FORMAT)                                                 
 SPECS = tuple(dict.fromkeys(spec for specs in SPEC_BY_FORMAT.values() for spec in specs))    # --spec 의 선택지 (scan · validate)
 
 
-def default_spec(fmt: str) -> str:
-    """--spec 을 주지 않았을 때 쓰는 spec. 표에서 그 형식의 첫 줄이다."""
-    return next(iter(SPEC_BY_FORMAT[fmt]))
-
-
-def pick_spec(fmt: str, spec: str | None, also: str = "") -> str:
-    """쓸 spec 을 돌려준다. spec 을 주지 않았으면 그 형식의 기본 spec 을 고른다.
+def resolve_spec(fmt: str, spec: str | None, also: str = "") -> str:
+    """쓸 spec 을 돌려준다. spec 을 주지 않았으면 그 형식의 기본 spec 을 고른다 (표에서 그 형식의 첫 줄).
     준 spec 이 그 형식의 것이 아니면 StopError 다 (이유에 쓸 수 있는 spec 을 같이 적는다). also 는 그 이유에 덧붙일 말이다."""
-    spec = spec or default_spec(fmt)
+    spec = spec or next(iter(SPEC_BY_FORMAT[fmt]))
     if spec not in SPEC_BY_FORMAT[fmt]:
         raise StopError(f"--spec {spec} is not a {fmt} spec{also} (use {' or '.join(SPEC_BY_FORMAT[fmt])})")
     return spec

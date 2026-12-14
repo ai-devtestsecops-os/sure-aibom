@@ -9,7 +9,6 @@ import sure_aibom.engine.common.hub as hub
 import sure_aibom.engine.cdxgen as cdxgen_engine
 import sure_aibom.engine.syft as syft_engine
 import sure_aibom.service.scan_service as scan_service
-import sure_aibom.service.validate_service as validate_service
 from sure_aibom import NAME, __version__
 from sure_aibom.cli import HELP, build_parser, main
 from sure_aibom.domain.components import groups
@@ -146,12 +145,12 @@ def test_validate_reports_a_file_it_cannot_read(tmp_path, capsys):
         assert len(err) == 1 and err[0].startswith(f"[sure-aibom] error: cannot read {path} (")
 
 
-def test_the_validate_service_expands_a_leading_tilde_in_the_bom_path(tmp_path, monkeypatch, capsys):
-    """명령줄을 거치지 않고 service 를 불러도, 펼치지 않은 ~ 를 홈 폴더로 읽는다."""
+def test_validate_expands_a_leading_tilde_in_the_bom_path(tmp_path, monkeypatch, capsys):
+    """셸이 펼치지 않은 ~ (따옴표 안) 를 핸들러가 홈 폴더로 펼쳐서 service 에 넘긴다."""
     monkeypatch.setenv("HOME", str(tmp_path))
     (tmp_path / "bom.json").write_text('{"bomFormat": "CycloneDX", "specVersion": "1.7", "version": 1}', encoding="utf-8")
-    result = validate_service.validate("~/bom.json", None)
-    assert (result.status, result.message, result.errors) == ("ok", f"Valid against the CycloneDX 1.7 schema: {tmp_path / 'bom.json'}", [])
+    assert main(["validate", "~/bom.json"]) == 0
+    assert capsys.readouterr().err.splitlines() == [f"[sure-aibom] Valid against the CycloneDX 1.7 schema: {tmp_path / 'bom.json'}"]
 
 
 def test_scan_without_an_output_path_writes_the_bom_to_stdout(tmp_path, monkeypatch, capsys):
@@ -185,8 +184,8 @@ def test_the_scan_service_reports_a_spec_of_the_other_format_and_picks_the_defau
     assert capsys.readouterr().err == ""
 
 
-def test_the_scan_service_expands_a_leading_tilde_in_the_target_data_and_output_paths(tmp_path, monkeypatch, capsys):
-    """명령줄을 거치지 않고 service 를 불러도, 펼치지 않은 ~ 를 홈 폴더로 본다. BOM 은 현재 폴더에 ~ 라는 폴더를 만들지 않고 홈 폴더 아래에 쓴다."""
+def test_scan_expands_a_leading_tilde_in_the_target_data_and_output_paths(tmp_path, monkeypatch, capsys):
+    """셸이 펼치지 않은 ~ (따옴표 안, --output=~/x) 를 핸들러가 홈 폴더로 펼쳐서 service 에 넘긴다. BOM 은 현재 폴더에 ~ 라는 폴더를 만들지 않고 홈 폴더 아래에 쓴다."""
     home, cwd = tmp_path / "home", tmp_path / "cwd"
     (home / "project").mkdir(parents=True)
     (home / "data").mkdir()
@@ -196,10 +195,9 @@ def test_the_scan_service_expands_a_leading_tilde_in_the_target_data_and_output_
     monkeypatch.chdir(cwd)
     monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
     monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
-    result = scan_service.scan("~/project", ["~/data"], "cyclonedx", "1.7", "~/out/bom.json")
-    assert (result.status, result.errors) == ("ok", [])
+    assert main(["scan", "~/project", "--data", "~/data", "--output=~/out/bom.json"]) == 0
     err = capsys.readouterr().err.splitlines()
     assert err[0] == f"[sure-aibom] Generating CycloneDX 1.7 for {home / 'project'}, data from {home / 'data'}"
-    assert result.message.startswith(f"Wrote {home / 'out' / 'bom.json'} (")
+    assert err[-1].startswith(f"[sure-aibom] Wrote {home / 'out' / 'bom.json'} (")
     assert "data" in [c["name"] for c in json.loads((home / "out" / "bom.json").read_text(encoding="utf-8"))["components"]]
     assert not (cwd / "~").exists()

@@ -1,7 +1,7 @@
 import pytest
 
 from sure_aibom.engine.common.component import identity
-from sure_aibom.engine.merge import merge_boms, merge_text, summary_text
+from sure_aibom.engine.merge import merge_boms, _merge_text, summary_text
 from sure_aibom.domain.facts import Facts
 
 
@@ -187,8 +187,8 @@ def test_oci_labels_fill_the_container_root():
 def test_merge_text_is_the_number_of_components_after_merging():
     numpy = {"type": "library", "name": "numpy", "purl": "pkg:pypi/numpy@1.26.4"}
     requests = {"type": "library", "name": "requests", "purl": "pkg:pypi/requests@2.31.0"}
-    assert merge_text(merge_boms([_doc([numpy]), _doc([dict(numpy)])])) == "1 component"             # 단계 줄에 적히는 글. 같은 키는 하나로 센다
-    assert merge_text(merge_boms([_doc([numpy]), _doc([requests])])) == "2 components"
+    assert _merge_text(merge_boms([_doc([numpy]), _doc([dict(numpy)])])) == "1 component"             # 단계 줄에 적히는 글. 같은 키는 하나로 센다
+    assert _merge_text(merge_boms([_doc([numpy]), _doc([requests])])) == "2 components"
 
 
 def test_summary_text_counts_components_by_group_and_dependencies():

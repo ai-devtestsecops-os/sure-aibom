@@ -159,11 +159,11 @@ def merge_boms(docs: Iterable[dict | None], root: tuple[str, str] | None = None,
         "dependencies": dependencies_out,
         "formulation": formulation,
     }
-    stage("Merging BOMs", merge_text(merged))
+    stage("Merging BOMs", _merge_text(merged))
     return merged
 
 
-def merge_text(doc: dict) -> str:
+def _merge_text(doc: dict) -> str:
     """단계 줄에 적을 병합의 결과. 합친 문서의 컴포넌트 수다. "12 components"."""
     return plural(len(doc["components"]), "component")
 
