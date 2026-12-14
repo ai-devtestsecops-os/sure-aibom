@@ -32,7 +32,7 @@ def fake_tools(monkeypatch):
 
 def test_pull_saves_from_the_daemon_first(tmp_path, fake_tools):
     fake_tools["present"] = {"docker", "crane"}
-    tar, tool = ct.pull_image("alpine:3.20", tmp_path)
+    tar, tool = ct._pull("alpine:3.20", tmp_path)
     assert (tar, tool) == (tmp_path / "image.tar", "docker")
     assert fake_tools["calls"] == [["docker", "image", "save", "-o", str(tar), "alpine:3.20"]]
 
@@ -50,19 +50,19 @@ def test_pull_fetches_when_the_daemon_does_not_have_the_image(tmp_path, fake_too
                 return subprocess.CompletedProcess(cmd, 1, "", "Error: reference does not exist\n")
         return real(cmd, cwd, timeout)
     monkeypatch.setattr(ct, "run", run)
-    tar, tool = ct.pull_image("alpine:3.20", tmp_path)
+    tar, tool = ct._pull("alpine:3.20", tmp_path)
     assert tool == "docker" and [c[:2] for c in fake_tools["calls"]] == [["docker", "image"], ["docker", "pull"], ["docker", "image"]]
 
 
 def test_pull_moves_on_to_the_next_tool_and_reports_every_failure(tmp_path, fake_tools):
     fake_tools["present"] = {"docker", "podman", "crane"}
     fake_tools["fail"] = {"docker image save", "docker pull", "podman image save", "podman pull"}     # 데몬이 둘 다 죽어 있다
-    tar, tool = ct.pull_image("alpine:3.20", tmp_path)
+    tar, tool = ct._pull("alpine:3.20", tmp_path)
     assert tool == "crane" and fake_tools["calls"][-1] == ["crane", "pull", "--platform", "linux/amd64", "alpine:3.20", str(tar)]
 
     fake_tools["fail"].add("crane pull")
     with pytest.raises(RunnerError) as e:
-        ct.pull_image("alpine:3.20", tmp_path)
+        ct._pull("alpine:3.20", tmp_path)
     lines = str(e.value).splitlines()
     assert lines[0] == "could not fetch alpine:3.20" and [line.split(":")[0] for line in lines[1:]] == ["docker", "podman", "crane"]
     assert lines[1] == "docker: docker pull exited with 1: Error: docker pull failed"
@@ -70,4 +70,4 @@ def test_pull_moves_on_to_the_next_tool_and_reports_every_failure(tmp_path, fake
 
 def test_pull_without_any_tool_says_which_are_needed(tmp_path, fake_tools):
     with pytest.raises(RunnerError, match=r"docker, podman or crane is needed to fetch alpine:3.20 \(or pass the image as a .tar\)"):
-        ct.pull_image("alpine:3.20", tmp_path)
+        ct._pull("alpine:3.20", tmp_path)

@@ -20,9 +20,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from ..domain.components import groups
 from ..utils.exceptions import RunnerError
 from ..utils.proc import load_json_file, run
 from .common.component import CDX_SPEC_VERSION
+from .common.stage import stage, stage_failed
 
 ENV = {"SYFT_COMPLIANCE_MISSING_VERSION": "keep"}
 
@@ -36,7 +38,20 @@ REFERENCE_TYPE_FIXES = {
 }
 
 
-def run_syft(target: str, workdir: Path) -> dict:
+def generate_sbom(target: str, workdir: Path, failed: list[str]) -> dict | None:
+    """S-BOM 단계. syft 로 문서를 만들고 단계 줄을 찍는다. syft 가 실패하면 실패한 단계 줄을 찍고, failed 에 "syft" 를 적고, None 을 돌려준다."""
+    try:
+        doc = _run_syft(target, workdir)
+    except RunnerError as e:
+        stage_failed("Generating S-BOM (syft)", e)
+        failed.append("syft")
+        return None
+    stage("Generating S-BOM (syft)", groups(doc))
+    return doc
+
+
+def _run_syft(target: str, workdir: Path) -> dict:
+    """syft 를 돌려 낸 문서를 머리 설명의 표대로 고쳐 돌려준다. syft 가 실패하면 RunnerError 다."""
     out = workdir / "syft.cdx.json"
     cmd = [
         "syft",

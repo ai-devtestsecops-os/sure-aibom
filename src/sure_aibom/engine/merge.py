@@ -35,6 +35,7 @@ from ..domain.facts import Facts
 from ..utils.counts import plural
 from .common.component import CDX_SPEC_VERSION, fill_missing, identity
 from .common.licenses import license_entry
+from .common.stage import stage
 
 ROOT_TYPE_BY_KIND = {"directory": "application", "image": "container"}
 LIFECYCLE_BY_KIND = {"directory": "pre-build", "image": "post-build"}   # CycloneDX metadata.lifecycles 의 미리 정한 단계
@@ -43,7 +44,10 @@ OCI = "org.opencontainers.image."
 _SPDX_OPERATOR = (" AND ", " OR ", " WITH ", "(")
 
 
-def merge(docs: list[dict], root: tuple[str, str] | None = None, facts: Facts | None = None) -> dict:
+def merge_boms(docs: Iterable[dict | None], root: tuple[str, str] | None = None, facts: Facts | None = None) -> dict:
+    """병합 단계. 문서들을 하나로 합치고 단계 줄을 찍는다. 만들지 못한 문서(None)는 빼고 합친다.
+    단계 줄에 적는 수는 합친 뒤의 수이고, 끝의 Wrote 줄이 세는 수와 같다."""
+    docs = [doc for doc in docs if doc is not None]
     components: dict[str, dict] = {}
     ref_map: dict[str, str] = {}          # 원래 bom-ref → 병합 키
     dependencies: dict[str, set[str]] = {}
@@ -144,7 +148,7 @@ def merge(docs: list[dict], root: tuple[str, str] | None = None, facts: Facts | 
     if root_comp:
         metadata["component"] = root_comp
 
-    return {
+    merged = {
         "bomFormat": "CycloneDX",
         "specVersion": CDX_SPEC_VERSION,
         "serialNumber": f"urn:uuid:{uuid.uuid4()}",
@@ -155,10 +159,12 @@ def merge(docs: list[dict], root: tuple[str, str] | None = None, facts: Facts | 
         "dependencies": dependencies_out,
         "formulation": formulation,
     }
+    stage("Merging BOMs", merge_text(merged))
+    return merged
 
 
 def merge_text(doc: dict) -> str:
-    """단계 줄에 적을 병합의 결과. merge 가 돌려준 문서의 컴포넌트 수다. "12 components"."""
+    """단계 줄에 적을 병합의 결과. 합친 문서의 컴포넌트 수다. "12 components"."""
     return plural(len(doc["components"]), "component")
 
 

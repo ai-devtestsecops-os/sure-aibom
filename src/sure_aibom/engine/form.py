@@ -33,21 +33,21 @@ properties 는 aibom:* 뿐이다.
 건드리는 범위는 승격한 값만이다: 목록 필드는 기존 항목 뒤에 덧붙이고(이름 없는 항목도 그대로 남긴다), 스칼라 필드는
 비어 있을 때만 쓰며, 소비해서 비어 버린 목록·modelCard 만 없앤다. 원본이 하나도 없는 컴포넌트는 바이트 단위로 같다.
 
-완성도: report 를 주면 컴포넌트마다 "채울 수 있는 규제 필드" 가운데 채운 수를 센다. 모델은 위 네 필드, 허브 데이터셋은
+완성도: 단계 줄에 적으려고 컴포넌트마다 "채울 수 있는 규제 필드" 가운데 채운 수를 센다. 모델은 위 네 필드, 허브 데이터셋은
 위 일곱 필드, 로컬 데이터는 파일만 보고 알 수 있는 size·modality·statistics 셋이 분모다. v0.6 의 나머지 필드(sure-aibom 이
-아직 읽지 않는 것)는 세지 않는다. report 는 RegulationReport 이고, 그 text 가 단계 줄에 적을 글을 만든다.
+아직 읽지 않는 것)는 세지 않는다.
 """
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
 from typing import Iterable
 
 from ..domain.components import DATA_TYPE, HF_DATASET_PURL_PREFIX
 from ..utils.log import detail
 from .common.component import (HYPERPARAMETER_BY_PROPERTY, HYPERPARAMETER_JSON, INTERNAL_MODEL_PREFIX, INTERNAL_PREFIX,
                                LOCAL_DATASET_REF_PREFIX, MODEL_TYPE)
+from .common.stage import stage
 
 FORMS = ("properties", "typed")
 OUTPUT_PREFIX = "aibom:"                                          # 출력에 남는 properties (정의서의 키)
@@ -74,27 +74,10 @@ LOCAL_DATASET_FIELDS = ("size", "modality", "statistics")        # 나머지는 
 
 # ── 진입점 ──────────────────────────────────────────────────────────────────
 
-@dataclass
-class RegulationReport:
-    models_filled: int = 0       # 모델에서 채운 규제 필드 수
-    models_total: int = 0        # 모델에서 채울 수 있는 규제 필드 수
-    datasets_filled: int = 0     # 데이터셋에서 채운 규제 필드 수
-    datasets_total: int = 0      # 데이터셋에서 채울 수 있는 규제 필드 수
-
-    def text(self) -> str:
-        """단계 줄에 적을 완성도. "13 of 17 filled (models 8/8, datasets 5/9)" — 채울 수 있는 규제 필드 가운데 채운 수.
-        종류별 괄호는 분모가 있는 것만."""
-        total = self.models_total + self.datasets_total
-        if not total:
-            return "nothing to fill"
-        kinds = (("models", self.models_filled, self.models_total), ("datasets", self.datasets_filled, self.datasets_total))
-        parts = [f"{kind} {filled}/{possible}" for kind, filled, possible in kinds if possible]
-        return f"{self.models_filled + self.datasets_filled} of {total} filled ({', '.join(parts)})"
-
-
-def regulate(doc: dict, form: str = "properties", report: RegulationReport | None = None) -> dict:
-    """문서를 제자리에서 고치고 돌려준다. form 은 "properties"(기본) 또는 "typed".
-    report 를 주면 완성도를 거기 적는다."""
+def place_regulation_fields(doc: dict, form: str = "properties") -> dict:
+    """규제 필드 단계. 앞 단계들이 모아 둔 값을 규제 필드로 옮기고, 채울 수 있는 규제 필드 가운데 채운 수를 단계 줄로 찍는다
+    ("13 of 17 filled (models 8/8, datasets 5/9)" · "nothing to fill". 종류별 괄호는 분모가 있는 것만).
+    문서를 제자리에서 고치고 돌려준다. form 은 "properties"(기본) 또는 "typed"."""
     if form not in FORMS:
         raise ValueError(f"form 은 {FORMS} 중 하나여야 한다: {form!r}")
     for comp in _walk(doc.get("components") or []):
@@ -102,8 +85,7 @@ def regulate(doc: dict, form: str = "properties", report: RegulationReport | Non
             _apply_component(comp, form)
         elif comp.get("type") == DATA_TYPE:
             _apply_dataset(comp, form)
-    if report is not None:
-        _count_coverage(doc, form, report)
+    stage("Placing regulation fields", _coverage_text(doc, form))
     return doc
 
 
@@ -138,21 +120,25 @@ def drop_tool_properties(doc: dict) -> dict:
     return doc
 
 
-def _count_coverage(doc: dict, form: str, report: RegulationReport) -> None:
+def _coverage_text(doc: dict, form: str) -> str:
+    """단계 줄에 적을 완성도. 모델과 데이터셋마다 채운 규제 필드 수와 채울 수 있는 수를 센다."""
+    counts = {"models": [0, 0], "datasets": [0, 0]}                # 종류 → [채운 수, 채울 수 있는 수]
     for comp in _walk(doc.get("components") or []):
         found = _coverage(comp, form)
         if found is None:
             continue
         filled, missing = found
-        if comp.get("type") == MODEL_TYPE:
-            report.models_filled += len(filled)
-            report.models_total += len(filled) + len(missing)
-        else:
-            report.datasets_filled += len(filled)
-            report.datasets_total += len(filled) + len(missing)
+        count = counts["models" if comp.get("type") == MODEL_TYPE else "datasets"]
+        count[0] += len(filled)
+        count[1] += len(filled) + len(missing)
         if missing:
             label = comp.get("bom-ref") or comp.get("name") or "?"
             detail(f"[form] {label}: {len(filled)}/{len(filled) + len(missing)} regulation fields filled, missing {', '.join(missing)}")
+    total = sum(possible for _, possible in counts.values())
+    if not total:
+        return "nothing to fill"
+    parts = [f"{kind} {filled}/{possible}" for kind, (filled, possible) in counts.items() if possible]
+    return f"{sum(filled for filled, _ in counts.values())} of {total} filled ({', '.join(parts)})"
 
 
 def _coverage(comp: dict, form: str) -> tuple[list[str], list[str]] | None:

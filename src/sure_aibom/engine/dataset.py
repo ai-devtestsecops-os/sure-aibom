@@ -1,7 +1,6 @@
 """스캔 대상 안의 데이터셋을 찾아 type=data 컴포넌트로 만든다 (D-BOM). M-BOM 보강 뒤, 병합 앞에서 돈다.
 
-    discover_datasets   문서에 데이터셋 컴포넌트를 더한다
-    DatasetReport       D-BOM 의 결과. text 가 단계 줄에 적을 글을, warnings 가 경고 줄에 적을 글을 만든다
+    generate_dbom   문서에 데이터셋 컴포넌트를 더하고 단계 줄과 경고 줄을 찍는다
     check_data_args     scan --data 값들의 입력 확인. scan 이 도구를 돌리기 전에 부른다
 
 출처 두 가지:
@@ -69,7 +68,6 @@ import re
 import struct
 import zipfile
 from collections import Counter
-from dataclasses import dataclass, field
 from statistics import fmean, median, stdev
 from pathlib import Path, PurePosixPath
 from typing import Iterable
@@ -80,11 +78,13 @@ from ..domain.components import (DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DA
                                  hf_dataset_id_of, is_dataset)
 from ..domain.facts import Facts
 from ..utils.counts import plural
+from ..utils.exceptions import StopError
 from ..utils.log import detail
 from .common import hub
 from .common.component import INTERNAL_PREFIX, LOCAL_DATASET_REF_PREFIX, MODEL_TYPE, fill_missing, hub_model_id
 from .common.files import SKIP_DIRS, find_file, is_inside, notebook_code, relative_path
 from .common.licenses import card_licenses
+from .common.stage import note, stage
 
 
 HF_DATA_ARG = "hf://datasets/"                   # scan --data 로 허브 데이터셋을 주는 표기. huggingface_hub 의 HfFileSystem 경로와 같다
@@ -150,31 +150,15 @@ STATISTICS_FILE_LIMIT = JSON_PARSE_LIMIT                      # 로컬 파일 �
 
 # ── 진입점 ──────────────────────────────────────────────────────────────────
 
-@dataclass
-class DatasetReport:
-    datasets: int = 0                                               # 문서의 데이터셋 수
-    hub_unreachable: bool = False                                   # 허브에 물을 것이 있는데 닿지 않았는가
-    empty_data_paths: list[str] = field(default_factory=list)       # 데이터 파일이 하나도 없던 --data 경로
-    unresolved_hub_data: list[str] = field(default_factory=list)    # 허브에 닿는데 조회가 안 된 --data 허브 데이터셋 (hf://datasets/<id>[@<리비전>])
-
-    def text(self) -> str:
-        """단계 줄에 적을 D-BOM 의 결과. "4 datasets" · "4 datasets (huggingface.co unreachable, hub details skipped)"."""
-        text = plural(self.datasets, "dataset")
-        return text + (" (huggingface.co unreachable, hub details skipped)" if self.hub_unreachable else "")
-
-    def warnings(self) -> list[str]:
-        """경고 줄에 적을 글. 데이터 파일이 없던 --data 경로마다, 조회가 안 된 --data 허브 데이터셋마다 한 줄이다."""
-        return ([f"no data files in {path}" for path in self.empty_data_paths]
-                + [f"huggingface.co lookup failed for {ref}, kept as given" for ref in self.unresolved_hub_data])
-
-
-def discover_datasets(doc: dict, target: str, report: DatasetReport | None = None, data_paths: Iterable[str] = (),
+def generate_dbom(doc: dict, target: str, data_paths: Iterable[str] = (),
                       model_infos: dict | None = None, hub_reachable: bool | None = None, facts: Facts | None = None) -> dict:
-    """문서(cdxgen 이 내고 M-BOM 보강이 채운 것)에 데이터셋 컴포넌트를 더한다. 찾은 것이 없으면 문서는 바이트 단위로 그대로다. 허브 조회는 common/hub.py 로
+    """D-BOM 단계. 문서(cdxgen 이 내고 M-BOM 보강이 채운 것)에 데이터셋 컴포넌트를 더하고 단계 줄을 찍는다
+    ("4 datasets" · "4 datasets (huggingface.co unreachable, hub details skipped)"). 데이터 파일이 하나도 없던 --data 경로와, 허브에 닿는데
+    조회가 안 된 --data 허브 데이터셋은 경고 줄로 하나씩 찍는다. 찾은 것이 없으면 문서는 바이트 단위로 그대로다. 허브 조회는 common/hub.py 로
     한다: hf_reachable, fetch_model_info, fetch_dataset_info, fetch_dataset_size, fetch_dataset_statistics.
     data_paths 는 scan --data 값들로, 로컬 데이터 경로이거나 hf://datasets/<id>[@<리비전>] 꼴의 허브 데이터셋이다 (_split_data_args).
     model_infos 는 M-BOM 보강이 받아 둔 허브 모델 id → Hub API 응답이고, 주면 허브 모델 카드를 다시 묻지 않는다. hub_reachable 은
-    M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다. report 를 주면 결과를 거기 적는다.
+    M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다.
     facts 를 주면 모델 카드 데이터셋의 역할(학습·평가)과 허브 응답의 lastModified 를 거기 적는다."""
     local_paths, hub_data = _split_data_args(data_paths)          # hub_data: --data 로 준 허브 데이터셋 {id: 리비전} (안 주면 None)
     components: list[dict] = doc.setdefault("components", [])
@@ -241,29 +225,32 @@ def discover_datasets(doc: dict, target: str, report: DatasetReport | None = Non
         for hf_id, revision in revisions.items():                # 허브에 못 물어도 리비전은 남긴다
             if not by_hf_id[hf_id].get("version"):
                 by_hf_id[hf_id]["version"] = revision
-    if report is not None:
-        report.datasets = sum(1 for c in doc.get("components") or [] if is_dataset(c))
-        report.hub_unreachable = not reachable
-        report.empty_data_paths = empty
-        report.unresolved_hub_data = [_hub_data_arg(hf_id, hub_data[hf_id]) for hf_id in unresolved]
+    count = plural(sum(1 for c in doc.get("components") or [] if is_dataset(c)), "dataset")
+    stage("Generating D-BOM", count if reachable else f"{count} (huggingface.co unreachable, hub details skipped)")
+    for path in empty:
+        note(f"warning: no data files in {path}")
+    for hf_id in unresolved:
+        note(f"warning: huggingface.co lookup failed for {_hub_data_arg(hf_id, hub_data[hf_id])}, kept as given")
     return doc
 
 
-def check_data_args(values: Iterable[str]) -> list[str]:
-    """scan --data 값들을 도구를 돌리기 전에 본다. 문제가 있으면 오류 문구들, 없으면 빈 목록. 앞의 확인에서 걸리면 뒤는 보지 않는다.
+def check_data_args(values: Iterable[str]) -> None:
+    """scan --data 값들을 도구를 돌리기 전에 본다. 문제가 있으면 그 이유들을 담은 StopError 다. 앞의 확인에서 걸리면 뒤는 보지 않는다.
     hf:// 로 시작하는 값이 데이터셋 저장소 하나를 가리키는가 → 로컬 경로가 있는가 → 허브 데이터셋의 리비전이 허브에 있는가
     (저장소는 있는데 그 리비전이 없다고 답한 것만 오류다)."""
     # ① hf:// 값의 꼴을 보며 로컬 경로와 허브 데이터셋으로 나눈다. 꼴이 틀리면 그 오류 하나로 끝낸다
     try:
         local, hub_data = _split_data_args(values)
     except ValueError as e:
-        return [str(e)]
+        raise StopError(str(e)) from e
     # ② 로컬 경로가 디스크에 있는가. 없는 것이 있으면 모아서 오류 하나로 끝낸다 (허브는 묻지 않는다)
     missing = [d for d in local if not Path(d).exists()]
     if missing:
-        return [f"data path not found: {', '.join(missing)}"]
+        raise StopError(f"data path not found: {', '.join(missing)}")
     # ③ 리비전을 준 허브 데이터셋의 그 리비전이 허브에 있는가. 없다고 답한 것마다 오류 하나
-    return [f"--data {ref}: revision not found on huggingface.co ({reason})" for ref, reason in _missing_revisions(hub_data)]
+    not_found = [f"--data {ref}: revision not found on huggingface.co ({reason})" for ref, reason in _missing_revisions(hub_data)]
+    if not_found:
+        raise StopError(*not_found)
 
 
 def _split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | None]]:
@@ -1172,7 +1159,7 @@ def _fill_from_hub(doc: dict, by_hf_id: dict[str, dict], facts: Facts | None = N
     revisions 는 id → 물을 리비전(--data 나 코드의 revision=)이다. 리비전이 있는 것은 그 리비전으로 묻고, 그 응답이 앞선 조회보다
     우선해 정식 id 의 응답이 된다 (version 은 응답의 전체 커밋 해시). 조회가 안 되면 리비전을 version 으로 남긴다.
     datasets-server 는 최신 리비전만 보므로 리비전이 최신이 아니면 /size·/statistics 는 묻지 않는다.
-    hub_data 는 --data 로 준 id 들이고, 돌려주는 것은 그 가운데 조회가 안 된 id 들. 허브에 닿는지는 부르는 쪽(discover_datasets)이 먼저 본다."""
+    hub_data 는 --data 로 준 id 들이고, 돌려주는 것은 그 가운데 조회가 안 된 id 들. 허브에 닿는지는 부르는 쪽(generate_dbom)이 먼저 본다."""
     revisions = revisions or {}
     hub_data = set(hub_data)
     info_by_canonical: dict[str, dict] = {}

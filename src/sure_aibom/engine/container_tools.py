@@ -12,11 +12,25 @@ from pathlib import Path
 from ..utils.exceptions import RunnerError
 from ..utils.host import host_arch
 from ..utils.proc import run
+from .common.stage import stage, stage_failed
 
 PULL_TOOLS = ("docker", "podman", "crane")           # syft 와 같은 순서: 데몬 → 레지스트리
 
 
-def pull_image(ref: str, workdir: Path) -> tuple[Path, str]:
+def pull_image(ref: str, workdir: Path, failed: list[str]) -> Path | None:
+    """이미지 받기 단계. 이미지 이름을 tar 로 받고 단계 줄을 찍는다 (받은 도구 이름을 단계 이름에 적는다). 받은 tar 의 경로를 돌려준다.
+    받지 못하면 실패한 단계 줄을 찍고, failed 에 "pulling image" 를 적고, None 을 돌려준다."""
+    try:
+        tar_path, tool = _pull(ref, workdir)
+    except RunnerError as e:
+        stage_failed("Pulling image", e)
+        failed.append("pulling image")
+        return None
+    stage(f"Pulling image ({tool})", "done")
+    return tar_path
+
+
+def _pull(ref: str, workdir: Path) -> tuple[Path, str]:
     """이미지 이름을 workdir/image.tar 로 받는다. (tar 경로, 쓴 도구). docker·podman 은 데몬에 있는 이미지를 save 하고
     없으면 pull 한 뒤 save 한다. crane 은 레지스트리에서 이 머신의 플랫폼으로 받는다. 하나가 실패하면 다음 것을 쓴다."""
     tools = [t for t in PULL_TOOLS if shutil.which(t)]

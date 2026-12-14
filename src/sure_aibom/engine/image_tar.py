@@ -18,8 +18,10 @@ import shutil
 import tarfile
 from pathlib import Path
 
+from ..utils.counts import plural
 from ..utils.exceptions import ImageExtractionError
 from ..utils.host import host_arch
+from .common.stage import stage, stage_failed
 
 WHITEOUT = ".wh."
 OPAQUE = ".wh..wh..opq"
@@ -30,7 +32,24 @@ ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 
 # ── .tar → 디렉터리 ───────────────────────────────────────────────────────────
 
-def extract_image(tar_path: Path, rootfs: Path) -> tuple[int, str | None]:
+def unpack_image(tar_path: Path | None, workdir: Path, failed: list[str]) -> tuple[str | None, str | None]:
+    """이미지 풀기 단계. 이미지 tar 를 workdir/rootfs 에 풀고 단계 줄을 찍는다. (푼 폴더, tar 에 적힌 이미지 이름) 을 돌려준다.
+    tar_path 가 None 이면(이미지를 받지 못했으면) 풀지 않고 (None, None) 을 돌려준다.
+    풀지 못하면 실패한 단계 줄을 찍고, failed 에 "unpacking image" 를 적고, (None, None) 을 돌려준다."""
+    if tar_path is None:
+        return None, None
+    rootfs = workdir / "rootfs"
+    try:
+        layers, name = _extract_layers(tar_path, rootfs)
+    except ImageExtractionError as e:
+        stage_failed("Unpacking image", e)
+        failed.append("unpacking image")
+        return None, None
+    stage("Unpacking image", plural(layers, "layer"))
+    return str(rootfs), name
+
+
+def _extract_layers(tar_path: Path, rootfs: Path) -> tuple[int, str | None]:
     """이미지 tar 의 레이어를 rootfs 에 순서대로 푼다. (레이어 수, 이미지 이름). 이름은 tar 에 적힌 것(RepoTags 등)이 없으면 None."""
     rootfs.mkdir(parents=True, exist_ok=True)
     try:

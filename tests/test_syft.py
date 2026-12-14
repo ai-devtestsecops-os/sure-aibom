@@ -28,7 +28,7 @@ def test_syft_runs_with_missing_versions_kept_empty(tmp_path, monkeypatch):
         (tmp_path / "syft.cdx.json").write_text('{"bomFormat": "CycloneDX", "components": []}', encoding="utf-8")
         return type("P", (), {"returncode": 0, "stderr": ""})()
     monkeypatch.setattr(syft, "run", run)
-    syft.run_syft(str(tmp_path), tmp_path)
+    syft._run_syft(str(tmp_path), tmp_path)
     assert seen["env"] == {"SYFT_COMPLIANCE_MISSING_VERSION": "keep"} and seen["cmd"][2:4] == ["--select-catalogers", "-ai"]
 
 

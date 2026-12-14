@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..utils.exceptions import StopError
+
 
 @dataclass(frozen=True)
 class Spec:
     name: str      # 로그에 찍는 이름
-    form: str      # 규제 필드를 넣는 형태. engine/form.py 의 regulate 에 넘긴다
+    form: str      # 규제 필드를 넣는 형태. engine/form.py 의 place_regulation_fields 에 넘긴다
     schema: str    # 검증할 스키마 파일. engine/common/schemas/ 안의 이름이다
 
 
@@ -31,10 +33,10 @@ def default_spec(fmt: str) -> str:
     return next(iter(SPEC_BY_FORMAT[fmt]))
 
 
-def pick_spec(fmt: str, spec: str | None, also: str = "") -> tuple[str, str | None]:
-    """쓸 spec 과, 그 spec 을 쓸 수 없는 이유를 돌려준다. spec 을 주지 않았으면 그 형식의 기본 spec 을 고른다.
-    준 spec 이 그 형식의 것이 아니면 이유가 글로 오고(쓸 수 있는 spec 을 같이 적는다), 쓸 수 있으면 None 이다. also 는 그 글에 덧붙일 말이다."""
+def pick_spec(fmt: str, spec: str | None, also: str = "") -> str:
+    """쓸 spec 을 돌려준다. spec 을 주지 않았으면 그 형식의 기본 spec 을 고른다.
+    준 spec 이 그 형식의 것이 아니면 StopError 다 (이유에 쓸 수 있는 spec 을 같이 적는다). also 는 그 이유에 덧붙일 말이다."""
     spec = spec or default_spec(fmt)
     if spec not in SPEC_BY_FORMAT[fmt]:
-        return spec, f"--spec {spec} is not a {fmt} spec{also} (use {' or '.join(SPEC_BY_FORMAT[fmt])})"
-    return spec, None
+        raise StopError(f"--spec {spec} is not a {fmt} spec{also} (use {' or '.join(SPEC_BY_FORMAT[fmt])})")
+    return spec

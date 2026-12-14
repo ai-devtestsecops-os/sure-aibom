@@ -1,16 +1,16 @@
 """sure-aibom scan 을 단계마다 가로채, 최종 BOM 의 값 하나하나가 어느 도구에서 왔는지 따라간다 (tests/test_fields.py 가 쓴다).
 
 단계와 출처 (service 가 부르는 순서):
-    run_syft · run_cdxgen    도구 출력 (engine/syft.py, engine/cdxgen.py 의 정리까지 끝난 것)을 원본으로 둔다. cdxgen 문서는 병합 앞의
+    _run_syft · _run_cdxgen    도구 출력 (engine/syft.py, engine/cdxgen.py 의 정리까지 끝난 것)을 원본으로 둔다. cdxgen 문서는 병합 앞의
                              단계들이 제자리에서 고치므로, 받은 때부터 값마다 출처(cdxgen)를 달아 따라간다
-    discover_services · discover_datasets · enrich_local_models · enrich_hub_models    새 값은 sure-aibom
+    discover_services · generate_dbom · enrich_local_models · enrich_hub_models    새 값은 sure-aibom
     enrich_with_owasp_aibom_generator    새 값(modelCard.properties 의 규제 필드 원본, 도구 목록에 더한 자기 항목)은 OWASP aibom-generator
     merge                    값마다, 병합 키가 같은 syft 원본 컴포넌트의 같은 자리에 같은 값이 있으면 syft, 병합 키가 같은 cdxgen 문서
                              컴포넌트에 있던 값이면 거기서 따라온 출처, 둘 다 아니면 sure-aibom.
                              컴포넌트 bom-ref 는 병합 키라 sure-aibom. 문서 머리·metadata.component 는 sure-aibom 이 쓰고, 그 가운데
                              이미지 OCI 라벨에서 옮긴 자리는 syft. metadata.tools · services 는 같은 자리에 같은 값을 낸 도구,
                              dependencies 는 그 관계를 낸 도구 (병합 키로 바꿔 비교)
-    regulate (form)          새 값은 그 자리를 채우는 원본 키 가운데 같은 값을 가진, 소비된 프로퍼티의 도구 (같으면 OWASP > cdxgen > sure-aibom)
+    place_regulation_fields (form)          새 값은 그 자리를 채우는 원본 키 가운데 같은 값을 가진, 소비된 프로퍼티의 도구 (같으면 OWASP > cdxgen > sure-aibom)
 값 단위 규칙: 단계 뒤의 값이 단계 앞에도 있던 값이면 앞의 출처를 잇고, 새 값이면 그 단계의 도구가 출처다.
 컴포넌트는 단계 사이에서 같은 dict 가 제자리에서 바뀌므로 숨은 표지(MARK)로 단계 전후를 맞춘다. 표지는 출력 직전에 뗀다.
 
@@ -27,6 +27,8 @@ from collections import defaultdict
 from pathlib import PurePosixPath
 
 import sure_aibom.cli as cli
+import sure_aibom.engine.cdxgen as cdxgen_engine
+import sure_aibom.engine.syft as syft_engine
 import sure_aibom.service.scan_service as scan_service
 from sure_aibom.engine.common.component import (HYPERPARAMETER_BY_PROPERTY, INTERNAL_MODEL_PREFIX, INTERNAL_PREFIX, LOCAL_MODEL_FILES,
                                                 LOCAL_MODEL_SUFFIXES, identity)
@@ -222,9 +224,11 @@ def form_tool(path: str, value: str, consumed) -> set[str]:
 def traced_scan(argv: list[str]) -> tuple[dict, Tracker]:
     """cli.main(argv) 를 단계마다 가로채 돌린다. (최종 문서, Tracker) — 최종 문서의 컴포넌트에는 표지가 붙어 있다."""
     tracker = Tracker()
-    # 단계는 service/scan_service.py 의 scan 이 부르고, scan 이 끝에 write_json 으로 문서를 파일에 쓴다
-    real = {n: getattr(scan_service, n) for n in ("run_syft", "run_cdxgen", "merge", "discover_services", "discover_datasets", "enrich_local_models",
-                                                  "enrich_hub_models", "enrich_with_owasp_aibom_generator", "regulate", "write_json")}
+    # 단계는 service/scan_service.py 의 scan 이 부르고, scan 이 끝에 write_json 으로 문서를 파일에 쓴다.
+    # home 은 바꿔 끼울 함수가 사는 모듈이다. syft 와 cdxgen 은 engine 의 단계 함수가 그 파일의 함수를 부르므로 그 파일에서, 나머지는 scan_service 에서 바꾼다
+    home = {"_run_syft": syft_engine, "_run_cdxgen": cdxgen_engine}
+    real = {n: getattr(home.get(n, scan_service), n) for n in ("_run_syft", "_run_cdxgen", "merge_boms", "discover_services", "generate_dbom", "enrich_local_models",
+                                                  "enrich_hub_models", "enrich_with_owasp_aibom_generator", "place_regulation_fields", "write_json")}
     final: dict = {}
 
     def raw_of(name, tool):
@@ -236,15 +240,26 @@ def traced_scan(argv: list[str]) -> tuple[dict, Tracker]:
             return doc
         return run
 
-    def merge(docs, root=None, **k):
+    def merge_boms(docs, root=None, **k):
         tracker.facts = k.get("facts")
+        docs = [doc for doc in docs if doc is not None]
         followed = tracker.before_merge(docs)
-        out = real["merge"](docs, root=root, **k)
+        out = real["merge_boms"](docs, root=root, **k)
         tracker.after_merge(out, followed)
         return out
 
     def staged(name, tool_of):
         return lambda doc, *a, **k: tracker.stage(doc, lambda: real[name](doc, *a, **k), tool_of)
+
+    def enrich_hub_models(doc, *a, **k):
+        """문서와 같이 돌려주는 허브 응답과 닿는지 본 결과는 그대로 넘긴다."""
+        rest: list = []
+
+        def run():
+            out, *others = real["enrich_hub_models"](doc, *a, **k)
+            rest.extend(others)
+            return out
+        return (tracker.stage(doc, run, lambda *_: {CLI}), *rest)
 
     def enrich_with_owasp_aibom_generator(doc, *a, **k):
         """이 단계가 더하는 것은 규제 필드 원본과, 원본을 가져다 쓴 aibom-generator 가 자기를 적은 도구 항목뿐이라 새 값은 모두 OWASP 의 값이다."""
@@ -266,18 +281,18 @@ def traced_scan(argv: list[str]) -> tuple[dict, Tracker]:
             c.pop(MARK, None)
         return real["write_json"](clean, path)
 
-    patched = dict(run_syft=raw_of("run_syft", SYFT), run_cdxgen=raw_of("run_cdxgen", CDXGEN), merge=merge,
+    patched = dict(_run_syft=raw_of("_run_syft", SYFT), _run_cdxgen=raw_of("_run_cdxgen", CDXGEN), merge_boms=merge_boms,
                    discover_services=staged("discover_services", lambda *_: {CLI}),
-                   discover_datasets=staged("discover_datasets", lambda *_: {CLI}), enrich_local_models=staged("enrich_local_models", lambda *_: {CLI}),
-                   enrich_hub_models=staged("enrich_hub_models", lambda *_: {CLI}), enrich_with_owasp_aibom_generator=enrich_with_owasp_aibom_generator,
-                   regulate=staged("regulate", form_tool), write_json=write_json)
+                   generate_dbom=staged("generate_dbom", lambda *_: {CLI}), enrich_local_models=staged("enrich_local_models", lambda *_: {CLI}),
+                   enrich_hub_models=enrich_hub_models, enrich_with_owasp_aibom_generator=enrich_with_owasp_aibom_generator,
+                   place_regulation_fields=staged("place_regulation_fields", form_tool), write_json=write_json)
     try:
         for name, fn in patched.items():
-            setattr(scan_service, name, fn)
+            setattr(home.get(name, scan_service), name, fn)
         code = cli.main(argv)
     finally:
         for name, fn in real.items():
-            setattr(scan_service, name, fn)
+            setattr(home.get(name, scan_service), name, fn)
     assert code == 0, f"scan exited {code}"
     return final["doc"], tracker
 
@@ -358,13 +373,13 @@ def spdx_site_sources(doc: dict, tracker: Tracker) -> dict[str, set[tuple[str, s
     값과 맞춰 도구를 잇는다: 같은 값, 열거값 대응(direct-download → directDownload 등), 이어 붙인 문자열은 풀어서. 못 찾으면
     변환기(sure-aibom)다. 공급자·작성자·라이선스 요소는 그것을 가리키는 컴포넌트로, 관계는 종류마다 CycloneDX 의 관계·계보·라이선스
     값으로, 루트의 builtTime 은 syft 가 읽은 이미지 라벨로 잇는다."""
-    from sure_aibom.engine.spdx import AVAILABILITY, EXTERNAL_REF_TYPE, HASH_ALGORITHM, PRESENCE, PURPOSE_BY_TYPE, convert_spdx
+    from sure_aibom.engine.spdx import AVAILABILITY, EXTERNAL_REF_TYPE, HASH_ALGORITHM, PRESENCE, PURPOSE_BY_TYPE, convert_to_spdx
     from sure_aibom.domain.facts import _normalize_time
 
     clean = copy.deepcopy(doc)
     for c in clean.get("components") or []:
         c.pop(MARK, None)
-    graph = convert_spdx(clean, "v0.6", facts=tracker.facts)["@graph"]
+    graph = convert_to_spdx(clean, "v0.6", facts=tracker.facts)["@graph"]
     doc_attr = tracker.attr.get("doc", {})
     out: dict[str, set] = defaultdict(set)
 

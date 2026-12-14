@@ -49,6 +49,7 @@ from ..domain.formats import SPEC_BY_FORMAT
 from ..utils.counts import plural
 from ..utils.log import detail
 from .common.component import MODEL_TYPE, identity
+from .common.stage import stage
 
 SPEC_VERSION = "3.0.1"
 CONTEXT = "https://spdx.org/rdf/3.0.1/spdx-context.jsonld"
@@ -89,15 +90,18 @@ PRESENCE = {"yes": "yes", "no": "no", "unknown": "noAssertion"}
 SAFE = ":/@!$&'()*+,;="                  # IRI 조각(fragment)에 그대로 둘 수 있는 글자. 나머지(공백, %, ?, # …)는 퍼센트 인코딩
 
 
-def convert_spdx(doc: dict, spec: str = SPEC_VERSION, facts: Facts | None = None) -> dict:
-    """CycloneDX 문서를 SPDX 3.0.1 JSON-LD 로 바꿔 돌려준다 (입력은 그대로 둔다). facts 는 수집 단계의 메모리 부가 기록."""
+def convert_to_spdx(doc: dict, spec: str = SPEC_VERSION, facts: Facts | None = None) -> dict:
+    """SPDX 변환 단계. CycloneDX 문서를 SPDX 3.0.1 JSON-LD 로 바꿔 돌려주고 (입력은 그대로 둔다) 단계 줄을 찍는다.
+    facts 는 수집 단계의 메모리 부가 기록."""
     if spec not in SPEC_BY_FORMAT["spdx"]:
         raise ValueError(f"spec 은 {tuple(SPEC_BY_FORMAT['spdx'])} 중 하나여야 한다: {spec!r}")
-    return _Converter(doc, spec, facts).run()
+    out = _Converter(doc, spec, facts).run()
+    stage(f"Converting to {SPEC_BY_FORMAT['spdx'][spec].name}", spdx_text(out))
+    return out
 
 
 def spdx_text(doc: dict) -> str:
-    """단계 줄에 적을 SPDX 변환의 결과. convert_spdx 가 돌려준 문서의 요소 수와 관계 수다. "24 elements, 31 relationships"."""
+    """단계 줄에 적을 SPDX 변환의 결과. 바꾼 문서의 요소 수와 관계 수다. "24 elements, 31 relationships"."""
     graph = doc["@graph"]
     elements = sum(1 for e in graph if e["type"] not in ("CreationInfo", "Relationship"))
     relationships = sum(1 for e in graph if e["type"] == "Relationship")

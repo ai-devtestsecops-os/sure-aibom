@@ -21,10 +21,12 @@ import re
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote
 
+from ..domain.components import groups
 from ..utils.exceptions import RunnerError
 from ..utils.proc import load_json_file, run
 from .common.component import CDX_SPEC_VERSION, MODEL_TYPE
 from .common.licenses import license_entry
+from .common.stage import stage, stage_failed
 
 MODELFILE_FORMAT = "modelfile"
 MODELFILE_LIMIT = 1024 ** 2                       # 이보다 큰 Modelfile 은 읽지 않는다
@@ -32,7 +34,25 @@ _DOUBLE_ENCODED = re.compile(r"%25(?=[0-9A-Fa-f]{2})")
 _DIRECTIVE = re.compile(r"^(FROM|LICENSE)\s+(.*)$", re.IGNORECASE)
 
 
-def run_cdxgen(target: str, workdir: Path, install_deps: bool = False) -> dict:
+def generate_mbom(scan_dir: str | None, workdir: Path, failed: list[str]) -> dict | None:
+    """M-BOM 단계. cdxgen 으로 문서를 만들고 단계 줄을 찍는다. scan_dir 는 cdxgen 이 볼 디렉터리이고, None 이면(이미지를 풀지 못했으면)
+    건너뛰었다고 찍고 None 을 돌려준다. cdxgen 이 실패하면 실패한 단계 줄을 찍고, failed 에 "cdxgen" 을 적고, None 을 돌려준다.
+    cdxgen 이 만든 데이터셋은 이름뿐인 참조라 단계 줄에서 세지 않는다 (D-BOM 이 채워서 거기서 센다)."""
+    if scan_dir is None:
+        stage("Generating M-BOM (cdxgen)", "skipped: image not unpacked")
+        return None
+    try:
+        doc = _run_cdxgen(scan_dir, workdir)
+    except RunnerError as e:
+        stage_failed("Generating M-BOM (cdxgen)", e)
+        failed.append("cdxgen")
+        return None
+    stage("Generating M-BOM (cdxgen)", groups(doc, skip=("datasets",)))
+    return doc
+
+
+def _run_cdxgen(target: str, workdir: Path, install_deps: bool = False) -> dict:
+    """cdxgen 을 돌려 낸 문서를 머리 설명의 표대로 고쳐 돌려준다. cdxgen 이 실패하면 RunnerError 다."""
     out = workdir / "cdxgen.cdx.json"
     root = Path(target).resolve()
     cmd = [

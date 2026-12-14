@@ -9,8 +9,8 @@ import pytest
 
 import sure_aibom.engine.model as md
 from sure_aibom.engine.common.component import INTERNAL_MODEL_PREFIX
-from sure_aibom.engine.merge import merge
-from sure_aibom.engine.form import regulate
+from sure_aibom.engine.merge import merge_boms
+from sure_aibom.engine.form import place_regulation_fields
 from sure_aibom.engine.validation import _validate_cdx
 
 MODEL_REF = "pkg:huggingface/acme/tiny"
@@ -104,7 +104,7 @@ def model_component(*locations: str, **extra) -> dict:
 
 
 def doc_of(*components: dict) -> dict:
-    return merge([{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": list(components)}], root=("proj", "directory"))
+    return merge_boms([{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": list(components)}], root=("proj", "directory"))
 
 
 def internal(comp: dict) -> dict[str, str]:
@@ -280,7 +280,7 @@ def test_documents_without_readable_model_files_are_byte_identical(tmp_path, com
     before = json.dumps(doc, ensure_ascii=False)
     out = md.enrich_local_models(doc, str(tmp_path))
     assert json.dumps(out, ensure_ascii=False) == before
-    assert json.dumps(regulate(copy.deepcopy(out), form="typed"), ensure_ascii=False) == before
+    assert json.dumps(place_regulation_fields(copy.deepcopy(out), form="typed"), ensure_ascii=False) == before
 
 
 def test_image_target_and_unreadable_config_change_nothing(tmp_path, logs):
@@ -323,7 +323,7 @@ def discovered(tmp_path) -> dict:
 
 
 def test_properties_form_moves_local_facts_to_aibom_model_keys(discovered):
-    out = regulate(copy.deepcopy(discovered), form="properties")
+    out = place_regulation_fields(copy.deepcopy(discovered), form="properties")
     comp = model_of(out)
     card = {p["name"]: p["value"] for p in comp["modelCard"]["properties"]}
     assert (card["aibom:model:hyperparameters:0:name"], card["aibom:model:hyperparameters:0:value"]) == ("block_count", "12")
@@ -333,7 +333,7 @@ def test_properties_form_moves_local_facts_to_aibom_model_keys(discovered):
 
 
 def test_typed_form_fills_model_parameters(discovered):
-    out = regulate(copy.deepcopy(discovered), form="typed")
+    out = place_regulation_fields(copy.deepcopy(discovered), form="typed")
     params = model_of(out)["modelCard"]["modelParameters"]
     assert params["hyperparameters"] == [{"name": n, "value": v} for n, v in BERT_HPARAMS]
     assert params["parameterCount"] == 30522 * 768 and isinstance(params["parameterCount"], int)
@@ -346,7 +346,7 @@ def test_tool_values_win_over_local_files_and_internal_keys_always_go(discovered
     comp["properties"] = [{"name": "safetensors_total_parameters", "value": "999"},
                           {"name": "genai:aibom:modelcard:blockCount", "value": "99"}] + comp["properties"]
     logs.clear()
-    out = regulate(copy.deepcopy(discovered), form="typed")
+    out = place_regulation_fields(copy.deepcopy(discovered), form="typed")
     params = model_of(out)["modelCard"]["modelParameters"]
     assert params["parameterCount"] == 999                                            # 허브 값이 이긴다
     assert dict((h["name"], h["value"]) for h in params["hyperparameters"])["block_count"] == "99"
@@ -355,5 +355,5 @@ def test_tool_values_win_over_local_files_and_internal_keys_always_go(discovered
 
 
 def test_applying_twice_changes_nothing(discovered):
-    once = regulate(copy.deepcopy(discovered), form="typed")
-    assert json.dumps(regulate(copy.deepcopy(once), form="typed")) == json.dumps(once)
+    once = place_regulation_fields(copy.deepcopy(discovered), form="typed")
+    assert json.dumps(place_regulation_fields(copy.deepcopy(once), form="typed")) == json.dumps(once)

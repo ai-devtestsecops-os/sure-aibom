@@ -1,7 +1,7 @@
 import pytest
 
 from sure_aibom.engine.common.component import identity
-from sure_aibom.engine.merge import merge, merge_text, summary_text
+from sure_aibom.engine.merge import merge_boms, merge_text, summary_text
 from sure_aibom.domain.facts import Facts
 
 
@@ -40,7 +40,7 @@ def test_the_same_file_from_syft_and_cdxgen_is_one_component():
     cdx = _doc([{"bom-ref": "pkg:generic/apt?path=%2Fusr%2Fbin%2Fapt", "type": "file", "name": "apt",
                  "purl": "pkg:generic/apt?path=%2Fusr%2Fbin%2Fapt", "properties": [{"name": "internal:is_file", "value": "true"}]}],
                 [{"ref": "pkg:generic/apt?path=%2Fusr%2Fbin%2Fapt", "dependsOn": []}])
-    out = merge([syft, cdx])
+    out = merge_boms([syft, cdx])
     files = [c for c in out["components"] if c["type"] == "file"]
     assert len(files) == 1
     comp = files[0]
@@ -54,7 +54,7 @@ def test_same_purl_from_two_tools_is_one_component():
     a = _doc([{"bom-ref": "a1", "type": "library", "name": "lodash", "version": "4.17.21", "purl": "pkg:npm/lodash@4.17.21"}])
     b = _doc([{"bom-ref": "b1", "type": "library", "name": "lodash", "version": "4.17.21", "purl": "pkg:npm/lodash@4.17.21",
                "licenses": [{"license": {"id": "MIT"}}]}])
-    out = merge([a, b])
+    out = merge_boms([a, b])
     assert len(out["components"]) == 1
     comp = out["components"][0]
     assert comp["bom-ref"] == "pkg:npm/lodash@4.17.21"
@@ -67,14 +67,14 @@ def test_dependency_refs_are_remapped():
          {"bom-ref": "x", "type": "library", "name": "x", "version": "2", "purl": "pkg:npm/x@2"}],
         [{"ref": "app", "dependsOn": ["x"]}],
     )
-    out = merge([a])
+    out = merge_boms([a])
     assert out["dependencies"] == [{"ref": "pkg:generic/app@1", "dependsOn": ["pkg:npm/x@2"]}]
 
 
 def test_model_and_software_do_not_collide():
     sw = _doc([{"bom-ref": "s", "type": "library", "name": "numpy", "version": "2.0", "purl": "pkg:pypi/numpy@2.0"}])
     ai = _doc([{"bom-ref": "m", "type": "machine-learning-model", "name": "bert", "purl": "pkg:huggingface/google-bert/bert-base-uncased@abc"}])
-    out = merge([sw, ai])
+    out = merge_boms([sw, ai])
     assert {c["type"] for c in out["components"]} == {"library", "machine-learning-model"}
 
 
@@ -85,7 +85,7 @@ def test_modelcard_dataset_refs_follow_rekeyed_bom_refs():
         {"bom-ref": "m", "type": "machine-learning-model", "name": "bert", "purl": "pkg:huggingface/google-bert/bert-base-uncased",
          "modelCard": {"modelParameters": {"datasets": [{"ref": "pkg:huggingface/datasets/bookcorpus?x=1"}]}}},
     ], [{"ref": "m", "dependsOn": ["pkg:huggingface/datasets/bookcorpus?x=1"]}])
-    out = merge([ai])
+    out = merge_boms([ai])
     data = next(c for c in out["components"] if c["type"] == "data")
     model = next(c for c in out["components"] if c["type"] == "machine-learning-model")
     ref = model["modelCard"]["modelParameters"]["datasets"][0]["ref"]
@@ -103,14 +103,14 @@ def test_cdxgen_purl_style_dataset_ref_is_linked_to_the_data_component():
          "purl": "pkg:huggingface/google-bert/bert-base-uncased",
          "modelCard": {"modelParameters": {"datasets": [{"ref": "pkg:huggingface/datasets/bookcorpus?repository_url=https%3A%2F%2Fhuggingface.co%2Fdatasets"}]}}},
     ], [{"ref": "pkg:huggingface/google-bert/bert-base-uncased", "dependsOn": ["cdxgen:ai:dataset:huggingface:datasets-bookcorpus"]}])
-    out = merge([ai])
+    out = merge_boms([ai])
     data = next(c for c in out["components"] if c["type"] == "data")
     model = next(c for c in out["components"] if c["type"] == "machine-learning-model")
     assert model["modelCard"]["modelParameters"]["datasets"][0]["ref"] == data["bom-ref"]
     # 이름으로 못 맞춰도 의존성 엣지 하나면 잇는다
     ai["components"][0]["data"] = []; ai["components"][0]["name"] = "corpus-x"; ai["components"][0].pop("group")
     ai["components"][1]["modelCard"]["modelParameters"]["datasets"][0]["ref"] = "pkg:huggingface/datasets/something-else"
-    out2 = merge([ai])
+    out2 = merge_boms([ai])
     m2 = next(c for c in out2["components"] if c["type"] == "machine-learning-model")
     d2 = next(c for c in out2["components"] if c["type"] == "data")
     assert m2["modelCard"]["modelParameters"]["datasets"][0]["ref"] == d2["bom-ref"]
@@ -128,7 +128,7 @@ def test_a_dataset_ref_that_resolves_to_one_already_listed_is_kept_once():
              {"ref": book},                                                                                            # D-BOM 이 적은 것
              {"name": "이름만 적은 항목"}]}}},
     ], [{"ref": "cdxgen:ai:model:huggingface:tiny", "dependsOn": [book]}])
-    model = next(c for c in merge([ai])["components"] if c["type"] == "machine-learning-model")
+    model = next(c for c in merge_boms([ai])["components"] if c["type"] == "machine-learning-model")
     assert model["modelCard"]["modelParameters"]["datasets"] == [{"ref": book}, {"name": "이름만 적은 항목"}]
 
 
@@ -139,7 +139,7 @@ def test_records_follow_a_component_whose_ref_the_merge_changes():
     facts.set_time("cdxgen:ai:model:huggingface:tiny", "releaseTime", "2024-02-19T11:06:12.000Z")
     ai = _doc([{"bom-ref": "cdxgen:ai:model:huggingface:tiny", "type": "machine-learning-model", "name": "tiny", "purl": "pkg:generic/huggingface/tiny"},
                {"bom-ref": "cdxgen:ai:dataset:x", "type": "data", "name": "x", "purl": "pkg:huggingface/datasets/acme/x"}])
-    merge([ai], root=("proj", "directory"), facts=facts)
+    merge_boms([ai], root=("proj", "directory"), facts=facts)
     assert facts.roles == {("pkg:generic/huggingface/tiny", "pkg:huggingface/datasets/acme/x"): {"training"}}
     assert facts.times == {"pkg:generic/huggingface/tiny": {"releaseTime": "2024-02-19T11:06:12Z"}}
 
@@ -149,7 +149,7 @@ def test_local_dataset_refs_are_kept_so_folders_with_one_name_stay_apart():
     first = {"bom-ref": "data:local/data@", "type": "data", "name": "data", "data": [{"type": "dataset", "name": "data/train.csv"}]}
     second = {"bom-ref": "data:local/data-2@", "type": "data", "name": "data", "data": [{"type": "dataset", "name": "data/test.csv"}]}
     assert (identity(first), identity(second)) == ("data:local/data@", "data:local/data-2@")
-    out = merge([_doc([first, second])], root=("proj", "directory"))
+    out = merge_boms([_doc([first, second])], root=("proj", "directory"))
     assert [(c["bom-ref"], c["data"][0]["name"]) for c in out["components"]] == [("data:local/data@", "data/train.csv"), ("data:local/data-2@", "data/test.csv")]
     assert out["dependencies"] == [{"ref": "application:/proj@", "dependsOn": ["data:local/data-2@", "data:local/data@"]}]
 
@@ -168,7 +168,7 @@ def syft_image_doc(**labels) -> dict:
 
 def test_oci_labels_fill_the_container_root():
     facts = Facts()
-    out = merge([syft_image_doc(**{"version": "1.4.0", "description": "Acme app", "vendor": "Acme Corp", "authors": "ML Team <ml@acme.example>",
+    out = merge_boms([syft_image_doc(**{"version": "1.4.0", "description": "Acme app", "vendor": "Acme Corp", "authors": "ML Team <ml@acme.example>",
                                    "licenses": "Apache-2.0", "source": "https://github.com/acme/app", "revision": "0123abcd",
                                    "url": "https://acme.example/app", "documentation": "https://acme.example/docs", "title": "app",
                                    "created": "2026-10-01T00:00:00Z", "base.name": "docker.io/library/debian:12-slim",
@@ -187,8 +187,8 @@ def test_oci_labels_fill_the_container_root():
 def test_merge_text_is_the_number_of_components_after_merging():
     numpy = {"type": "library", "name": "numpy", "purl": "pkg:pypi/numpy@1.26.4"}
     requests = {"type": "library", "name": "requests", "purl": "pkg:pypi/requests@2.31.0"}
-    assert merge_text(merge([_doc([numpy]), _doc([dict(numpy)])])) == "1 component"             # 단계 줄에 적히는 글. 같은 키는 하나로 센다
-    assert merge_text(merge([_doc([numpy]), _doc([requests])])) == "2 components"
+    assert merge_text(merge_boms([_doc([numpy]), _doc([dict(numpy)])])) == "1 component"             # 단계 줄에 적히는 글. 같은 키는 하나로 센다
+    assert merge_text(merge_boms([_doc([numpy]), _doc([requests])])) == "2 components"
 
 
 def test_summary_text_counts_components_by_group_and_dependencies():
@@ -202,16 +202,16 @@ def test_summary_text_counts_components_by_group_and_dependencies():
 def test_lifecycle_follows_the_target_kind_not_the_tools():
     """생성 맥락은 스캔 대상 종류로 정한다. cdxgen 이 대상과 상관없이 적는 pre-build 는 버린다."""
     cdxgen = {"metadata": {"lifecycles": [{"phase": "pre-build"}], "authors": [{"name": "OWASP Foundation"}]}, "components": []}
-    assert merge([cdxgen], root=("acme-app:1.4.0", "image"))["metadata"]["lifecycles"] == [{"phase": "post-build"}]
-    out = merge([cdxgen], root=("proj", "directory"))["metadata"]
+    assert merge_boms([cdxgen], root=("acme-app:1.4.0", "image"))["metadata"]["lifecycles"] == [{"phase": "post-build"}]
+    out = merge_boms([cdxgen], root=("proj", "directory"))["metadata"]
     assert out["lifecycles"] == [{"phase": "pre-build"}] and "authors" not in out
-    assert "lifecycles" not in merge([cdxgen])["metadata"]                          # 대상을 모르면 적지 않는다
+    assert "lifecycles" not in merge_boms([cdxgen])["metadata"]                          # 대상을 모르면 적지 않는다
 
 
 def test_oci_license_expressions_and_partial_labels():
-    out = merge([syft_image_doc(licenses="Apache-2.0 OR MIT", **{"base.name": "alpine:3.20", "base.digest": "sha256:short"})], root=("i", "image"))
+    out = merge_boms([syft_image_doc(licenses="Apache-2.0 OR MIT", **{"base.name": "alpine:3.20", "base.digest": "sha256:short"})], root=("i", "image"))
     root = out["metadata"]["component"]
     assert root["licenses"] == [{"expression": "Apache-2.0 OR MIT"}] and root["pedigree"] == {"ancestors": [{"type": "container", "name": "alpine:3.20"}]}
     assert set(root) == {"type", "name", "bom-ref", "licenses", "pedigree"}
-    plain = merge([syft_image_doc()], root=("proj", "directory"))["metadata"]["component"]
+    plain = merge_boms([syft_image_doc()], root=("proj", "directory"))["metadata"]["component"]
     assert plain == {"type": "application", "name": "proj", "bom-ref": "application:/proj@"}        # 라벨이 없으면 그대로 (maintainer 는 OCI 키가 아니다)

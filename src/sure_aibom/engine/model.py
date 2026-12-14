@@ -1,8 +1,7 @@
 """M-BOM 보강. cdxgen 이 담지 못한 모델 컴포넌트 값을 채운다. cdxgen 이 낸 문서에 대고, 병합 앞에서 두 함수가 차례로 돈다.
 
     enrich_local_models 로컬 모델. 스캔 대상 안의 모델 파일에서 규제 필드 값을 읽는다
-    enrich_hub_models   허브 모델. 코드가 부르는 Hugging Face 모델을 Hub API 응답으로 보강한다
-    HubReport           허브 모델 보강의 결과. text 가 단계 줄에 적을 글을 만든다
+    enrich_hub_models   허브 모델. 코드가 부르는 Hugging Face 모델을 Hub API 응답으로 보강하고 단계 줄을 찍는다
 
 M-BOM 보강에는 OWASP aibom-generator 로 하는 것도 있다. 그것은 engine/owasp_aibom_generator.py 가 맡고, service 가 이 두 함수 다음에 부른다.
 
@@ -24,8 +23,8 @@ M-BOM 보강에는 OWASP aibom-generator 로 하는 것도 있다. 그것은 eng
 
 [허브 모델] 허브 모델(코드가 부르는 Hugging Face 모델)을 Hub API 응답으로 보강한다.
 
-허브 모델마다 GET /api/models/<id> 응답을 받아 비어 있는 필드만 채운다. 받은 응답은 report.model_infos 로
-남겨, 뒤의 D-BOM 이 모델 카드의 데이터셋을 읽을 때 다시 쓴다 (같은 응답을 두 번 받지 않는다). 로컬 모델 카드에서 cdxgen 이
+허브 모델마다 GET /api/models/<id> 응답을 받아 비어 있는 필드만 채운다. 받은 응답은 문서와 같이
+돌려줘, 뒤의 D-BOM 이 모델 카드의 데이터셋을 읽을 때 다시 쓴다 (같은 응답을 두 번 받지 않는다). 로컬 모델 카드에서 cdxgen 이
 읽는 것과 같은 키·같은 규칙이다.
     version                                     sha (조회 시점의 main 커밋. 허브 데이터셋과 같은 규칙)
     licenses                                    cardData.license (other 면 license_name · license_link)
@@ -49,7 +48,6 @@ from __future__ import annotations
 
 import json
 import struct
-from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
@@ -61,6 +59,7 @@ from .common import hub
 from .common.component import INTERNAL_MODEL_PREFIX, MODEL_TYPE, hub_model_id
 from .common.files import find_file, is_inside, relative_path
 from .common.licenses import card_licenses
+from .common.stage import stage
 
 
 # ── 로컬 모델: 스캔 대상 안의 모델 파일 ────────────────────────────────────────────────
@@ -411,62 +410,54 @@ TASK_IO_FORMATS = {
 }
 
 
-@dataclass
-class HubReport:
-    models: int = 0                                          # 허브 모델 수
-    hub: int = 0                                             # Hub API 로 채운 수
-    hub_missing: list[str] = field(default_factory=list)     # 응답이 없던 id
-    hub_skipped: str | None = None                           # Hub API 를 쓰지 못한 이유. 썼으면 None
-    hub_reachable: bool | None = None                        # 허브에 닿는지 본 결과. 보지 않았으면 None
-    model_infos: dict = field(default_factory=dict)          # 쓴 응답 (허브 모델 id → Hub API 응답). D-BOM 이 다시 쓴다
-
-    def text(self) -> str:
-        """단계 줄에 적을 허브 모델 보강의 결과.
-        "3 hub models" · "2 of 3 hub models (1 without hub info)" · "skipped: huggingface.co unreachable"."""
-        if self.hub_skipped:
-            return f"skipped: {self.hub_skipped}"
-        if self.hub_missing:
-            return f"{self.hub} of {plural(self.models, 'hub model')} ({len(self.hub_missing)} without hub info)"
-        return plural(self.hub, "hub model")
+HUB_STAGE = "Enriching M-BOM (Hub API)"                    # 단계 줄에 적는 단계 이름
 
 
-def enrich_hub_models(doc: dict, report: HubReport | None = None, model_infos: dict | None = None,
-                      facts: Facts | None = None) -> dict:
-    """허브에는 common/hub.py 로 묻는다. 쓰는 함수:
+def enrich_hub_models(doc: dict, model_infos: dict | None = None, facts: Facts | None = None) -> tuple[dict, dict, bool | None]:
+    """Hub API 보강 단계. 허브 모델을 Hub API 응답으로 채우고 단계 줄을 찍는다
+    ("3 hub models" · "2 of 3 hub models (1 without hub info)" · "skipped: huggingface.co unreachable").
+    허브에는 common/hub.py 로 묻는다. 쓰는 함수:
         hub.hf_reachable()            huggingface.co 에 닿는가
         hub.fetch_model_info(id)      GET /api/models/<id> 응답 (실패면 None)
     model_infos 는 허브 모델 id → Hub API 응답 (실패면 None). 주지 않으면 허브에 닿는지 보고 허브 모델마다 받는다.
     facts 를 주면 응답의 lastModified 를 그 모델의 releaseTime 으로 적는다.
-    report 를 주면 결과를 거기 적는다."""
-    report = HubReport() if report is None else report
+    (문서, 쓴 응답, 허브에 닿는지 본 결과) 를 돌려준다. 쓴 응답은 허브 모델 id → Hub API 응답이고 쓰지 못했으면 비어 있다.
+    닿는지 본 결과는 보지 않았으면 None 이다. 둘은 D-BOM 단계가 다시 쓴다 (같은 응답을 다시 받지 않는다)."""
     targets = {hf: c for c in doc.get("components", []) if (hf := hub_model_id(c))}
-    report.models = len(targets)
     if not targets:
         detail("[enrich] no hub model components, nothing to enrich")
-        report.hub_skipped = "no Hugging Face models"
-        return doc
+        stage(HUB_STAGE, "skipped: no Hugging Face models")
+        return doc, {}, None
 
+    reachable: bool | None = None                            # 허브에 닿는지 본 결과. 보지 않았으면 None
     if model_infos is None:
-        report.hub_reachable = hub.hf_reachable()
-        if report.hub_reachable:
+        reachable = hub.hf_reachable()
+        if reachable:
             model_infos = {}
             for hf_id in targets:
                 model_infos[hf_id] = hub.fetch_model_info(hf_id)
     if model_infos is None:
-        report.hub_skipped = "huggingface.co unreachable"
+        stage(HUB_STAGE, "skipped: huggingface.co unreachable")
+        return doc, {}, reachable
+
+    filled = 0                                               # Hub API 로 채운 수
+    missing: list[str] = []                                  # 응답이 없던 id
+    for hf_id, comp in targets.items():
+        info = model_infos.get(hf_id)
+        if isinstance(info, dict):
+            _apply_model_info(comp, hf_id, info)
+            if facts is not None and comp.get("bom-ref"):
+                facts.set_time(comp["bom-ref"], "releaseTime", info.get("lastModified"))
+            filled += 1
+        else:
+            missing.append(hf_id)
+            detail(f"[enrich] {hf_id}: no Hub API model info, fields left as cdxgen wrote them")
+    if missing:
+        stage(HUB_STAGE, f"{filled} of {plural(len(targets), 'hub model')} ({len(missing)} without hub info)")
     else:
-        report.model_infos = model_infos
-        for hf_id, comp in targets.items():
-            info = model_infos.get(hf_id)
-            if isinstance(info, dict):
-                _apply_model_info(comp, hf_id, info)
-                if facts is not None and comp.get("bom-ref"):
-                    facts.set_time(comp["bom-ref"], "releaseTime", info.get("lastModified"))
-                report.hub += 1
-            else:
-                report.hub_missing.append(hf_id)
-                detail(f"[enrich] {hf_id}: no Hub API model info, fields left as cdxgen wrote them")
-    return doc
+        stage(HUB_STAGE, plural(filled, "hub model"))
+    return doc, model_infos, reachable
+
 
 
 # ── Hub API 응답 → 필드 ────────────────────────────────────────────────────────

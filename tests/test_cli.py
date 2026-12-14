@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 import sure_aibom.engine.common.hub as hub
+import sure_aibom.engine.cdxgen as cdxgen_engine
+import sure_aibom.engine.syft as syft_engine
 import sure_aibom.service.scan_service as scan_service
 import sure_aibom.service.validate_service as validate_service
 from sure_aibom import NAME, __version__
@@ -64,7 +66,7 @@ def test_usage_errors_exit_2_and_name_the_command(argv, message, capsys):
 
 
 def test_a_missing_data_path_is_an_error_before_any_tool_runs(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(scan_service, "run_syft", lambda *a: pytest.fail("데이터 경로가 틀렸는데 도구를 돌렸다"))
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda *a: pytest.fail("데이터 경로가 틀렸는데 도구를 돌렸다"))
     out = tmp_path / "bom.json"
     assert main(["scan", str(tmp_path), "-o", str(out), "--data", str(tmp_path / "nope"), "--data", str(tmp_path)]) == 2
     assert f"[sure-aibom] error: data path not found: {tmp_path / 'nope'}" in capsys.readouterr().err
@@ -72,7 +74,7 @@ def test_a_missing_data_path_is_an_error_before_any_tool_runs(tmp_path, monkeypa
 
 
 def test_hub_datasets_in_data_are_not_paths_and_a_malformed_one_stops_the_scan(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(scan_service, "run_syft", lambda *a: pytest.fail("--data 가 틀렸는데 도구를 돌렸다"))
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda *a: pytest.fail("--data 가 틀렸는데 도구를 돌렸다"))
     out = tmp_path / "bom.json"
     assert main(["scan", str(tmp_path), "-o", str(out), "--data", "hf://datasets/a/b/train.csv"]) == 2
     assert "[sure-aibom] error: --data hf://datasets/a/b/train.csv: not a Hugging Face dataset" in capsys.readouterr().err
@@ -82,7 +84,7 @@ def test_hub_datasets_in_data_are_not_paths_and_a_malformed_one_stops_the_scan(t
 
 
 def test_a_revision_the_hub_says_does_not_exist_stops_the_scan_before_any_tool_runs(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(scan_service, "run_syft", lambda *a: pytest.fail("리비전이 틀렸는데 도구를 돌렸다"))
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda *a: pytest.fail("리비전이 틀렸는데 도구를 돌렸다"))
     monkeypatch.setattr(hub, "hf_reachable", lambda: True)
     monkeypatch.setattr(hub, "fetch_revision_error", lambda hf_id, revision: (404, f"Invalid rev id: {revision}"))
     out = tmp_path / "bom.json"
@@ -154,9 +156,9 @@ def test_the_validate_service_expands_a_leading_tilde_in_the_bom_path(tmp_path, 
 
 def test_scan_without_an_output_path_writes_the_bom_to_stdout(tmp_path, monkeypatch, capsys):
     """-o 를 주지 않으면 BOM 은 표준출력으로 나가고, 단계 줄과 요약 줄은 표준에러로 나간다."""
-    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
         {"bom-ref": "pkg:pypi/numpy@1.0", "type": "library", "name": "numpy", "version": "1.0", "purl": "pkg:pypi/numpy@1.0"}]})
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
     assert main(["scan", str(tmp_path)]) == 0
     captured = capsys.readouterr()
     assert [c["name"] for c in json.loads(captured.out)["components"]] == ["numpy"]
@@ -165,8 +167,8 @@ def test_scan_without_an_output_path_writes_the_bom_to_stdout(tmp_path, monkeypa
 
 def test_scan_reports_an_output_path_it_cannot_write(tmp_path, monkeypatch, capsys):
     """-o 경로에 쓸 수 없으면(그 이름의 폴더가 있다) 그 이유 한 줄을 찍고 2 로 끝낸다. Wrote 줄은 찍지 않는다."""
-    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
     (tmp_path / "out").mkdir()
     assert main(["scan", str(tmp_path), "-o", str(tmp_path / "out")]) == 2
     err = capsys.readouterr().err.splitlines()
@@ -192,8 +194,8 @@ def test_the_scan_service_expands_a_leading_tilde_in_the_target_data_and_output_
     cwd.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.chdir(cwd)
-    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
     result = scan_service.scan("~/project", ["~/data"], "cyclonedx", "1.7", "~/out/bom.json")
     assert (result.status, result.errors) == ("ok", [])
     err = capsys.readouterr().err.splitlines()

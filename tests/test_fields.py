@@ -21,7 +21,7 @@ import sure_aibom.engine.owasp_aibom_generator as owasp_aibom_generator
 import sure_aibom.engine.common.hub as hub
 import fieldtrace
 from sure_aibom.utils.exceptions import RunnerError
-from sure_aibom.engine.spdx import convert_spdx
+from sure_aibom.engine.spdx import convert_to_spdx
 from sure_aibom.engine.validation import _validate_cdx, _validate_spdx
 from test_image_tar import docker_tar
 
@@ -142,7 +142,7 @@ def test_the_spdx_conversion_of_the_scans_validates(scans):
         doc = json.loads((OUT / f"{name}.cdx.json").read_text())
         refs = {c["bom-ref"] for c in doc["components"]} | {s["bom-ref"] for s in doc["services"]} | {doc["metadata"]["component"]["bom-ref"]}
         for spec in ("3.0.1", "v0.6"):
-            out = convert_spdx(doc, spec)
+            out = convert_to_spdx(doc, spec)
             assert _validate_spdx(out, spec), (name, spec)
             kept = {p["extension_cdxPropValue"] for e in out["@graph"] for x in e.get("extension") or []
                     for p in x["extension_cdxProperty"] if p["extension_cdxPropName"] == "bom-ref"}
