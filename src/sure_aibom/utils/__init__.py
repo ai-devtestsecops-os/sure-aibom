@@ -7,4 +7,5 @@
     json_file.py    JSON 파일 읽기와 쓰기
     proc.py         다른 프로그램 실행
     host.py         이 머신의 CPU 종류
+    paths.py        파일 경로 다루기
 """

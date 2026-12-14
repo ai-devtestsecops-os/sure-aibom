@@ -6,4 +6,5 @@
 
     scan_service.py       scan 의 단계 순서
     validate_service.py   validate 의 흐름
+    steps.py              scan 의 진행 줄 (단계를 돌리고 단계 줄을 찍고, 실패한 단계를 적어 둔다)
 """
