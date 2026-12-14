@@ -412,7 +412,7 @@ def test_an_image_tar_yields_the_models_inside_it(tmp_path):
 def test_a_missing_path_target_is_an_error_not_an_image(tmp_path, capsys):
     """경로처럼 생긴 대상이 없으면 이미지 이름으로 넘기지 않고 바로 2 로 끝낸다 (오타가 빈 BOM 이 되지 않게)."""
     out = tmp_path / "bom.json"
-    for target in (str(tmp_path / "nope"), "./nope", "../nope", "~/definitely-not-here", "missing-image.tar"):
+    for target in (str(tmp_path / "nope"), "./nope", "../nope", "~/definitely-not-here", "~no-such-user-here/x", "missing-image.tar"):
         assert main(["scan", target, "-o", str(out)]) == 2, target
         assert "error: target not found" in capsys.readouterr().err
     assert not out.exists()

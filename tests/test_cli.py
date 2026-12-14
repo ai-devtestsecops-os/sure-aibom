@@ -7,6 +7,7 @@ import pytest
 
 import sure_aibom.engine.common.hub as hub
 import sure_aibom.service.scan_service as scan_service
+import sure_aibom.service.validate_service as validate_service
 from sure_aibom import NAME, __version__
 from sure_aibom.cli import HELP, build_parser, main
 from sure_aibom.domain.components import groups
@@ -143,6 +144,14 @@ def test_validate_reports_a_file_it_cannot_read(tmp_path, capsys):
         assert len(err) == 1 and err[0].startswith(f"[sure-aibom] error: cannot read {path} (")
 
 
+def test_the_validate_service_expands_a_leading_tilde_in_the_bom_path(tmp_path, monkeypatch, capsys):
+    """명령줄을 거치지 않고 service 를 불러도, 펼치지 않은 ~ 를 홈 폴더로 읽는다."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "bom.json").write_text('{"bomFormat": "CycloneDX", "specVersion": "1.7", "version": 1}', encoding="utf-8")
+    result = validate_service.validate("~/bom.json", None)
+    assert (result.status, result.message, result.errors) == ("ok", f"Valid against the CycloneDX 1.7 schema: {tmp_path / 'bom.json'}", [])
+
+
 def test_scan_without_an_output_path_writes_the_bom_to_stdout(tmp_path, monkeypatch, capsys):
     """-o 를 주지 않으면 BOM 은 표준출력으로 나가고, 단계 줄과 요약 줄은 표준에러로 나간다."""
     monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
@@ -163,3 +172,32 @@ def test_scan_reports_an_output_path_it_cannot_write(tmp_path, monkeypatch, caps
     err = capsys.readouterr().err.splitlines()
     assert err[-1].startswith(f"[sure-aibom] error: cannot write {tmp_path / 'out'} (")
     assert not any(line.startswith("[sure-aibom] Wrote") for line in err)
+
+
+def test_the_scan_service_reports_a_spec_of_the_other_format_and_picks_the_default_when_none_is_given(tmp_path, capsys):
+    """명령줄을 거치지 않고 service 를 불러도, 형식에 맞지 않는 spec 은 오류로 돌려주고, spec 을 주지 않으면 그 형식의 기본으로 간다."""
+    result = scan_service.scan(str(tmp_path), [], "cyclonedx", "3.0.1", None)
+    assert (result.status, result.message, result.errors) == ("error", "", ["--spec 3.0.1 is not a cyclonedx spec (use 1.7 or v0.6)"])
+    result = scan_service.scan(str(tmp_path / "nowhere"), [], "spdx", None, None)
+    assert (result.status, result.errors) == ("error", [f"target not found: {tmp_path / 'nowhere'}"])
+    assert capsys.readouterr().err == ""
+
+
+def test_the_scan_service_expands_a_leading_tilde_in_the_target_data_and_output_paths(tmp_path, monkeypatch, capsys):
+    """명령줄을 거치지 않고 service 를 불러도, 펼치지 않은 ~ 를 홈 폴더로 본다. BOM 은 현재 폴더에 ~ 라는 폴더를 만들지 않고 홈 폴더 아래에 쓴다."""
+    home, cwd = tmp_path / "home", tmp_path / "cwd"
+    (home / "project").mkdir(parents=True)
+    (home / "data").mkdir()
+    (home / "data" / "train.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    cwd.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(cwd)
+    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    result = scan_service.scan("~/project", ["~/data"], "cyclonedx", "1.7", "~/out/bom.json")
+    assert (result.status, result.errors) == ("ok", [])
+    err = capsys.readouterr().err.splitlines()
+    assert err[0] == f"[sure-aibom] Generating CycloneDX 1.7 for {home / 'project'}, data from {home / 'data'}"
+    assert result.message.startswith(f"Wrote {home / 'out' / 'bom.json'} (")
+    assert "data" in [c["name"] for c in json.loads((home / "out" / "bom.json").read_text(encoding="utf-8"))["components"]]
+    assert not (cwd / "~").exists()

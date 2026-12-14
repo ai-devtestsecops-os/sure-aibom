@@ -259,7 +259,7 @@ def check_data_args(values: Iterable[str]) -> list[str]:
     except ValueError as e:
         return [str(e)]
     # ② 로컬 경로가 디스크에 있는가. 없는 것이 있으면 모아서 오류 하나로 끝낸다 (허브는 묻지 않는다)
-    missing = [d for d in local if not Path(d).expanduser().exists()]
+    missing = [d for d in local if not Path(d).exists()]
     if missing:
         return [f"data path not found: {', '.join(missing)}"]
     # ③ 리비전을 준 허브 데이터셋의 그 리비전이 허브에 있는가. 없다고 답한 것마다 오류 하나
@@ -573,7 +573,7 @@ def _data_components(paths: Iterable[str], empty: list[str]) -> list[dict]:
     claimed: set[Path] = set()
     used: set[str] = set()
     for raw in paths:
-        given = Path(raw).expanduser()
+        given = Path(raw)
         try:
             base = given.resolve()
         except OSError:
