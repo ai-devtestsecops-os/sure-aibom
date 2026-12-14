@@ -150,12 +150,13 @@ STATISTICS_FILE_LIMIT = JSON_PARSE_LIMIT                      # 로컬 파일 �
 
 # ── 진입점 ──────────────────────────────────────────────────────────────────
 
-def generate_dbom(doc: dict, target: str, data_paths: Iterable[str] = (),
+def generate_dbom(doc: dict, scan_dir: str | None, data_paths: Iterable[str] = (),
                       model_infos: dict | None = None, hub_reachable: bool | None = None, facts: Facts | None = None) -> dict:
     """D-BOM 단계. 문서(cdxgen 이 내고 M-BOM 보강이 채운 것)에 데이터셋 컴포넌트를 더하고 단계 줄을 찍는다
     ("4 datasets" · "4 datasets (huggingface.co unreachable, hub details skipped)"). 데이터 파일이 하나도 없던 --data 경로와, 허브에 닿는데
     조회가 안 된 --data 허브 데이터셋은 경고 줄로 하나씩 찍는다. 찾은 것이 없으면 문서는 바이트 단위로 그대로다. 허브 조회는 common/hub.py 로
     한다: hf_reachable, fetch_model_info, fetch_dataset_info, fetch_dataset_size, fetch_dataset_statistics.
+    scan_dir 는 코드와 로컬 모델 카드를 읽을 디렉터리이고, None 이면(이미지를 풀지 못했으면) 거기서 찾는 것은 없고 --data 로 준 것만 만든다.
     data_paths 는 scan --data 값들로, 로컬 데이터 경로이거나 hf://datasets/<id>[@<리비전>] 꼴의 허브 데이터셋이다 (_split_data_args).
     model_infos 는 M-BOM 보강이 받아 둔 허브 모델 id → Hub API 응답이고, 주면 허브 모델 카드를 다시 묻지 않는다. hub_reachable 은
     M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다.
@@ -168,8 +169,8 @@ def generate_dbom(doc: dict, target: str, data_paths: Iterable[str] = (),
         if hf_id and hf_id not in by_hf_id:
             by_hf_id[hf_id] = comp
 
-    root = Path(target)
-    code_calls = _scan_sources(root) if root.is_dir() else {}           # id → [(그것을 부른 소스 파일, revision= 값)]
+    root = Path(scan_dir) if scan_dir is not None and Path(scan_dir).is_dir() else None   # 읽을 디렉터리. 없으면 None
+    code_calls = _scan_sources(root) if root is not None else {}        # id → [(그것을 부른 소스 파일, revision= 값)]
     revisions = _code_revisions(code_calls)                              # 물을 리비전. --data 로 준 것이 코드의 것보다 우선한다
     for hf_id, revision in hub_data.items():
         if revision:
@@ -194,7 +195,7 @@ def generate_dbom(doc: dict, target: str, data_paths: Iterable[str] = (),
             occurrences.extend({"location": loc} for loc in dict.fromkeys(loc for loc, _ in code_calls[hf_id]) if loc not in known)
 
     # 로컬 모델 카드는 파일이라 네트워크 없이 읽는다. 여기서 생긴 데이터셋도 아래 허브 확인과 조회에 들어간다.
-    if root.is_dir():
+    if root is not None:
         _datasets_from_local_model_cards(doc, root, by_hf_id, facts)
     _datasets_named_by_models(doc, by_hf_id, facts)
 

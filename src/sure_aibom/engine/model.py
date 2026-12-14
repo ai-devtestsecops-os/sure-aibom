@@ -109,11 +109,12 @@ _READ_ERRORS = (OSError, ValueError, UnicodeDecodeError, struct.error, Recursion
 
 # ── 진입점 ──────────────────────────────────────────────────────────────────
 
-def enrich_local_models(doc: dict, target: str) -> dict:
-    """모델 컴포넌트마다 대상 안의 모델 파일을 읽어 사실을 붙인다. 읽을 것이 없으면 문서는 바이트 단위로 그대로다."""
-    root = Path(target)
-    if not root.is_dir():
+def enrich_local_models(doc: dict, scan_dir: str | None) -> dict:
+    """모델 컴포넌트마다 대상 안의 모델 파일을 읽어 사실을 붙인다. 읽을 것이 없으면 문서는 바이트 단위로 그대로다.
+    scan_dir 는 모델 파일을 읽을 디렉터리이고, None 이면(이미지를 풀지 못했으면) 읽을 것이 없다."""
+    if scan_dir is None or not Path(scan_dir).is_dir():
         return doc
+    root = Path(scan_dir)
     try:
         root_resolved = root.resolve()
     except OSError:

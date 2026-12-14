@@ -64,11 +64,11 @@ _JS_IMPORTS = (
 )
 
 
-def discover_services(doc: dict, target: str) -> dict:
-    """머리 설명대로 services[] 와 그 관계를 고친다. 서비스도 SDK import 도 없으면 문서는 그대로다."""
+def discover_services(doc: dict, scan_dir: str | None) -> dict:
+    """머리 설명대로 services[] 와 그 관계를 고친다. 서비스도 SDK import 도 없으면 문서는 그대로다.
+    scan_dir 는 코드를 읽을 디렉터리이고, None 이면(이미지를 풀지 못했으면) 읽을 코드가 없어 SDK import 가 없는 것으로 본다."""
     services = doc.get("services") or []
-    root = Path(target)
-    imported = _sdk_imports(root) if root.is_dir() else {}
+    imported = _sdk_imports(Path(scan_dir)) if scan_dir is not None and Path(scan_dir).is_dir() else {}
     if not services and not imported:
         return doc
     kept, dropped = [], set()

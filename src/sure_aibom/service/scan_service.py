@@ -78,11 +78,9 @@ def scan(target: str, data: list[str], fmt: str, spec: str | None, output: str |
             # 둘 다 실패: syft 와 cdxgen 이 모두 문서를 내지 못했으면 뒤 단계를 하지 않고 끝낸다. 하나라도 있으면 계속한다
             if sbom is None and ai_bom is None:
                 raise StopError("neither syft nor cdxgen produced a BOM")
-            if ai_bom is None:
-                ai_bom = empty_bom()                                  # cdxgen 이 없어도 --data 와 코드에서 찾는 데이터셋, SDK 로 부르는 서비스는 만든다
+            ai_bom = ai_bom or empty_bom()                            # cdxgen 문서가 없으면 빈 문서에서 시작한다. --data 와 코드에서 찾는 데이터셋, SDK 로 부르는 서비스는 그래도 만든다
 
             facts = Facts()                                           # CycloneDX 에 자리가 없어 메모리로만 들고 가는 값 (SPDX 출력만 쓴다)
-            scan_dir = scan_dir or target                             # 뒤 단계가 볼 경로. 디렉터리나 이미지를 푼 폴더. 못 풀었으면 .tar 파일이나 이미지 이름이라 읽을 파일이 없다
 
             # AI 서비스: cdxgen 이 낸 서비스 가운데 코드가 SDK 로 부르는 것만 남긴다 (import 는 직접 읽는다)
             ai_bom = discover_services(ai_bom, scan_dir)
