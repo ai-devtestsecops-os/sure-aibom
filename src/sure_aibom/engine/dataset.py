@@ -1,61 +1,67 @@
-"""스캔 대상 안의 데이터셋을 찾아 type=data 컴포넌트로 만든다 (D-BOM). M-BOM 보강 뒤, 병합 앞에서 돈다.
+"""D-BOM 을 생성한다. 스캔 대상과 --data 값에서 데이터셋을 찾아 type=data 컴포넌트로 만든다.
 
-    generate_dbom   문서에 데이터셋 컴포넌트를 더하고 단계 줄과 경고 줄을 찍는다
-    check_data_args     scan --data 값들의 입력 확인. scan 이 도구를 돌리기 전에 부른다
+    generate_dbom     D-BOM 생성
+    check_data_args   --data 값들의 확인
 
-출처 두 가지:
-    1) Hugging Face 데이터셋 참조
-       - cdxgen 이 로컬 모델 README 의 datasets: 로 만든 type=data 컴포넌트 (purl, data[].name "datasets/<id>", group "datasets",
-         data[].contents.url 의 허브 데이터셋 주소에서 id 를 얻는다)
-       - 로컬 모델 README 의 YAML 헤더에서 model-index[].results[].dataset.type(평가). cdxgen 은 평가 데이터셋을 표시 이름만
-         적어 두므로 sure-aibom 이 README 를 직접 읽는다. 읽을 README 는 cdxgen 이 모델 컴포넌트의 evidence 에 남긴 것이다.
-       - 스캔 대상 디렉터리의 파이썬 소스에서 load_dataset("owner/name") — 첫 위치 인자가 허브 id 모양일 때만.
-         load_dataset("csv", data_files=…) 같은 로컬 빌더와 파일 경로는 허브 id 가 아니라 넘긴다.
-         revision="…" 인자가 문자열이면 그 리비전으로 묻는다. 같은 id 를 리비전을 달리해(또는 없이) 부르면 정하지 않고 최신으로 묻는다.
-       - 코드가 부르는 허브 모델(pkg:huggingface 모델 컴포넌트)의 모델 카드. 모델마다 GET {HF_ENDPOINT}/api/models/<id> 를
-         한 번 불러 응답 cardData 의 datasets(학습)와 model-index[].results[].dataset.type(평가)을 모은다. 허브 id 꼴인 것만.
-         허브 모델인지는 common/component.py 의 hub_model_id 로 가른다 (로컬 모델 파일에서 찾은 모델은 뺀다).
-       - scan --data hf://datasets/<id>[@<리비전>] 으로 직접 준 것 (huggingface_hub 의 HfFileSystem 표기). 코드에서 찾은 것과 같은 모양으로
-         만든다. 리비전은 코드의 revision= 보다 우선한다. 저장소는 있는데 그 리비전이 없다고 허브가 답하면(404) scan 이 도구를 돌리기
-         전에 오류로 끝낸다 (check_data_args). 저장소가 없는 것과 비공개인 것은 허브가 둘 다 401 로 답해 구분하지 않는다.
-       리비전(--data 나 코드의 revision=)이 있으면 GET {HF_ENDPOINT}/api/datasets/<id>/revision/<리비전> 으로 묻고 version 은 응답의 전체
-       커밋 해시이며, 조회가 안 되면 리비전을 그대로 둔다. datasets-server 는 최신 리비전만 보므로 최신이 아니면 /size·/statistics 를 묻지 않는다.
-       네트워크가 닿으면 GET {HF_ENDPOINT}/api/datasets/<id> 로 채우고, 닿지 않으면 이름·purl 만 두고 한 번 알린다.
-       규제 필드는 size·modality·availability·provenance·statistics 에 더해 intendedUse(task_categories·task_ids),
-       collectionProcess(annotations_creators·language_creators)를 카드 머리말에서 읽고, provenance 에는 source_datasets 의 상위 데이터셋도 넣는다.
-       datasets-server 의 /size(README 앞머리에 크기가 없을 때의 바이트 크기)와 /statistics(config·split 별 열 통계)도 본다.
-       컴포넌트가 없으면 만들고(bom-ref = purl pkg:huggingface/datasets/<id>), 있으면 제자리에서 채운다.
-       허브가 돌려준 id 가 정식 id 다: 옛 이름(imdb → stanfordnlp/imdb)이나 두 이름(bookcorpus, bookcorpus/bookcorpus)으로 부른
-       같은 데이터셋은 정식 id 의 컴포넌트 하나로 모으고 (purl·bom-ref 를 바꾸고, 가리키던 관계·modelCard ref 도 따라간다) 한 번만 조회한다.
-       조회한 컴포넌트의 purl·bom-ref 는 pkg:huggingface/datasets/<정식 id> 다 (cdxgen 이 purl 없이 만든 것도 맞춘다).
-    2) 로컬 데이터 파일: scan --data 로 지목한 경로(hf:// 로 시작하지 않는 값)에서만 읽는다. 스캔 대상은 데이터 파일을 찾으려고 훑지 않는다
-       (확장자만으로 추측하면 웹앱의 아이콘 같은 것도 데이터셋이 된다).
-       경로 하나가 컴포넌트 하나 (bom-ref "data:local/<폴더 이름>@", 이름이 겹치면 -2, -3 을 붙인다). 파일 하나를 지목하면
-       그 파일만으로 만든다. 같은 경로를 두 번 주면 한 번만 읽는다.
-       data[] 의 단위는 파일 종류에 따라 둘이다. 표·레코드 파일(csv, parquet, jsonl, npy …)은 파일마다 componentData 하나
-       {type: dataset, name: <폴더 이름>/<상대 경로>}. 매체 파일(이미지·오디오)은 폴더 단위로 하나
-       {name: <폴더 이름>/<하위 폴더>/*.<형식>, 형식이 섞이면 *.{jpg,png}} — 이미지 수십만 장이 원소 수십만 개가 되지 않게, 그리고 CycloneDX 의
-       componentData 가 "데이터의 모음" 단위이기 때문이다. 원소에는 type 과 name 만 적는다. 파일별 크기·해시·행 수 같은 도구 사실은
-       정의서(aibom:dataset:*)에 없는 키라 출력에 넣지 않는다. 값은 전부 컴포넌트의 규제 필드로 모은다: 크기 합은 size, 확장자는
-       modality, 표 파일의 열 통계와 매체 파일의 헤더(이미지 너비·높이, 오디오 길이) 분포는 statistics — datasets-server 가 image·audio
-       열에 주는 것과 같은 종류다. 지목한 곳이라 json·txt 도 데이터로 치되, README·LICENSE·*config.json·
-       dataset_info.json 같은 잘 알려진 메타데이터 이름은 뺀다. 점으로 시작하는 폴더·파일, SKIP_DIRS, 지목한 경로 밖으로
-       나가는 심볼릭 링크는 건너뛴다.
-       규제 필드는 size·modality·statistics 셋만 채운다 — 출처(provenance)와 가용성(availability)은 파일만 보고 알 수 없다.
-       분석은 표준 라이브러리만 쓴다 (parquet·arrow·feather 는 pyarrow 가 있을 때만). pickle 은 절대 읽지 않는다.
-       열 통계(숫자 열은 min·max·mean·median·std, 글 열은 길이의 그 통계, 라벨 열은 n_unique·mode·frequencies)는
-       csv·tsv·jsonl·json·parquet·arrow 에서 64 MB 까지만 낸다. 허브 datasets-server 가 주는 것과 같은 종류다.
+데이터셋을 찾는 곳:
+    Hugging Face 데이터셋
+        cdxgen 의 컴포넌트   cdxgen 이 로컬 모델 README 의 datasets: 로 만든 type=data 컴포넌트.
+                             id 는 purl, data[].name "datasets/<id>", group "datasets", data[].contents.url 의 허브 데이터셋 주소에서 얻는다
+        로컬 모델 카드       README 의 YAML 헤더의 model-index[].results[].dataset.type(평가). cdxgen 은 평가 데이터셋을 표시 이름만 적어 두므로 README 를 직접 읽는다.
+                             읽을 README 는 cdxgen 이 모델 컴포넌트의 evidence 에 남긴 것이다
+        GGUF 헤더            cdxgen 이 모델카드 datasets 에 이름만 적어 둔 general.datasets(학습)
+        파이썬 소스·노트북   load_dataset("owner/name"). 첫 위치 인자가 허브 id 꼴일 때만이다.
+                             load_dataset("csv", data_files=…) 같은 로컬 빌더와 파일 경로는 허브 id 가 아니라 넘긴다
+        허브 모델 카드       코드가 부르는 허브 모델(pkg:huggingface 모델 컴포넌트)마다 GET {HF_ENDPOINT}/api/models/<id> 를 한 번 불러
+                             응답 cardData 의 datasets(학습)와 model-index[].results[].dataset.type(평가)을 모은다. 허브 id 꼴인 것만이다.
+                             로컬 모델 파일에서 찾은 모델은 뺀다 (common/component.py 의 hub_model_id)
+        --data 값            hf://datasets/<id>[@<리비전>] 으로 직접 준 것 (huggingface_hub 의 HfFileSystem 표기). 코드에서 찾은 것과 같은 모양으로 만든다
+    로컬 데이터 파일
+        --data 값            hf:// 로 시작하지 않는 값은 로컬 경로다. 이 경로에서만 읽고, 스캔 대상은 데이터 파일을 찾으려고 훑지 않는다
+                             (확장자만으로 추측하면 웹앱의 아이콘 같은 것도 데이터셋이 된다)
 
-데이터셋 사실(size, modality, availability, provenance, statistics)은 aibom-internal:dataset:* 프로퍼티로 컴포넌트에 두고,
-form 이 고른 형태의 자리로 옮기며 지운다 — 출력에는 남지 않는다.
+Hugging Face 데이터셋:
+    컴포넌트     없으면 만들고(bom-ref = purl pkg:huggingface/datasets/<id>), 있으면 제자리에서 채운다
+    리비전       --data 의 @<리비전> 이 코드의 revision="…"(문자열일 때)보다 우선한다.
+                 코드가 같은 id 를 리비전을 달리해(또는 없이) 부르면 정하지 않고 최신으로 묻는다
+                 리비전이 있으면 GET {HF_ENDPOINT}/api/datasets/<id>/revision/<리비전> 으로 묻는다. version 은 응답의 전체 커밋 해시이고, 조회가 안 되면 리비전 그대로다
+                 datasets-server 는 최신 리비전만 보므로 최신이 아니면 /size·/statistics 를 묻지 않는다
+    없는 리비전  --data 로 준 리비전이, 저장소는 있는데 없다고 허브가 답하면(404) StopError 다 (check_data_args).
+                 저장소가 없는 것과 비공개인 것은 허브가 둘 다 401 로 답해 구분하지 않는다
+    허브 조회    허브에 닿으면 GET {HF_ENDPOINT}/api/datasets/<id> 로 채우고, 닿지 않으면 이름·purl 만 두고 한 번 알린다
+                 datasets-server 의 /size(README 앞머리에 크기가 없을 때의 바이트 크기)와 /statistics(config·split 별 열 통계)도 본다
+    규제 필드    size, modality, availability, provenance, statistics,
+                 intendedUse(카드 머리말의 task_categories·task_ids), collectionProcess(annotations_creators·language_creators).
+                 provenance 에는 source_datasets 의 상위 데이터셋도 넣는다
+    정식 id      허브가 돌려준 id 다. 옛 이름(imdb → stanfordnlp/imdb)이나 두 이름(bookcorpus, bookcorpus/bookcorpus)으로 부른 같은 데이터셋은
+                 정식 id 의 컴포넌트 하나로 모으고 (purl·bom-ref 를 바꾸고, 가리키던 관계·modelCard ref 도 따라간다) 한 번만 조회한다
+                 조회한 컴포넌트의 purl·bom-ref 는 pkg:huggingface/datasets/<정식 id> 다 (cdxgen 이 purl 없이 만든 것도 맞춘다)
 
-관계: 로컬 데이터셋, 코드에서 찾은 HF 데이터셋, --data 로 준 HF 데이터셋은 metadata.component(루트)가 dependsOn 한다. 병합 앞이라 여기서의 루트는
-cdxgen 이 적은 것이고, 병합이 그 행을 문서의 루트로 옮긴다. cdxgen 문서가 없어 루트가 없으면 여기서는 잇지 않고, 병합이 아무도 의존하지 않는
-컴포넌트를 루트에 이을 때 같이 이어진다. 허브·로컬 모델 카드의
-datasets 와 model-index, GGUF 헤더의 general.datasets 에서 온 것은 그 모델이 dependsOn 하고 모델카드
-modelParameters.datasets 에 ref 로 적는다 (루트는 잇지 않는다). 모델 카드 조회가 실패한 허브 모델은 그대로 둔다.
-학습(datasets, general.datasets)·평가(model-index) 역할과 허브 응답의 lastModified 는 CycloneDX 에 자리가 없어 facts(메모리 부가
-기록, facts.py)에 두고 SPDX 변환기가 trainedOn·testedOn 관계와 releaseTime 으로 적는다. CycloneDX 출력에는 없다.
+로컬 데이터 파일:
+    컴포넌트     경로 하나가 컴포넌트 하나다 (bom-ref "data:local/<폴더 이름>@", 이름이 겹치면 -2, -3 을 붙인다).
+                 파일 하나를 주면 그 파일만으로 만든다. 같은 경로를 두 번 주면 한 번만 읽는다
+    data[]       표·레코드 파일(csv, parquet, jsonl, npy …)은 파일마다 원소 하나 {type: dataset, name: <폴더 이름>/<상대 경로>}
+                 매체 파일(이미지·오디오)은 폴더마다 원소 하나 {name: <폴더 이름>/<하위 폴더>/*.<형식>, 형식이 섞이면 *.{jpg,png}}
+                 — 이미지 수십만 장이 원소 수십만 개가 되지 않게, 그리고 CycloneDX 의 componentData 가 "데이터의 모음" 단위이기 때문이다
+                 원소에는 type 과 name 만 적는다. 파일별 크기·해시·행 수는 정의서(aibom:dataset:*)에 없는 키라 출력에 넣지 않는다
+    데이터 파일  MODALITY_BY_EXTENSION 의 확장자. 직접 준 곳이라 json·txt 도 데이터로 친다
+                 README·LICENSE·*config.json·dataset_info.json 같은 잘 알려진 메타데이터 이름은 뺀다
+                 점으로 시작하는 폴더·파일, SKIP_DIRS, 준 경로 밖으로 나가는 심볼릭 링크는 건너뛴다
+    규제 필드    size(크기 합), modality(확장자), statistics 셋만 채운다. 출처(provenance)와 가용성(availability)은 파일만 보고 알 수 없다
+    statistics   표 파일의 열 통계: 숫자 열은 min·max·mean·median·std, 글 열은 길이의 그 통계, 라벨 열은 n_unique·mode·frequencies.
+                 csv·tsv·jsonl·json·parquet·arrow 에서 64 MB 까지만 낸다
+                 매체 파일의 헤더 분포: 이미지 너비·높이, 오디오 길이
+                 둘 다 허브 datasets-server 가 주는 것과 같은 종류다
+    읽기         표준 라이브러리만 쓴다 (parquet·arrow·feather 는 pyarrow 가 있을 때만). pickle 은 절대 읽지 않는다
+
+데이터셋 사실(규제 필드의 값)은 aibom-internal:dataset:* 프로퍼티로 컴포넌트에 둔다. 출력에는 남지 않는다.
+
+관계:
+    루트가 dependsOn   로컬 데이터셋, 코드에서 찾은 HF 데이터셋, --data 로 준 HF 데이터셋. 루트는 metadata.component 이고, 없으면 잇지 않는다
+    모델이 dependsOn   허브·로컬 모델 카드의 datasets 와 model-index, GGUF 헤더의 general.datasets 에서 온 것.
+                       모델카드 modelParameters.datasets 에 ref 로 적는다 (루트는 잇지 않는다). 모델 카드 조회가 실패한 허브 모델은 그대로 둔다
+    facts              학습(datasets, general.datasets)·평가(model-index) 역할과 허브 응답의 lastModified 는 CycloneDX 에 자리가 없어
+                       facts(domain/facts.py)에 적는다. SPDX 의 trainedOn·testedOn 관계와 releaseTime 이 된다
 """
 from __future__ import annotations
 
@@ -86,14 +92,14 @@ from .common.licenses import card_licenses
 from .common.stage import note, stage
 
 
-HF_DATA_ARG = "hf://datasets/"                   # scan --data 로 허브 데이터셋을 주는 표기. huggingface_hub 의 HfFileSystem 경로와 같다
-_HF_REVISION = re.compile(r"^[^\s@]+$")          # 브랜치·태그·커밋 해시. 짧은 해시도 허브가 전체 해시로 풀어 준다
+HF_DATA_ARG = "hf://datasets/"                   # --data 로 허브 데이터셋을 주는 표기의 앞머리. huggingface_hub 의 HfFileSystem 경로와 같다
+_HF_REVISION = re.compile(r"^[^\s@]+$")          # 리비전의 꼴 (브랜치·태그·커밋 해시). 짧은 해시도 허브가 전체 해시로 풀어 준다
 
 CARD_NAME = "readme.md"                          # 로컬 모델 폴더의 모델 카드 (대소문자 무시)
 CARD_MAX_BYTES = 8 * 1024 ** 2                   # 모델 카드를 통째로 읽는 상한
 _FRONT_MATTER = re.compile(r"\A﻿?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)   # README 맨 앞의 YAML 헤더
 
-# 확장자 → 모달리티. --data 로 지목한 경로 안에서 이 확장자의 파일이 데이터다.
+# 확장자 → 모달리티. --data 로 준 경로 안에서 이 확장자의 파일이 데이터다
 MODALITY_BY_EXTENSION: dict[str, str] = {
     "csv": "structured", "tsv": "structured", "parquet": "structured", "arrow": "structured", "feather": "structured",
     "npy": "structured", "npz": "structured",
@@ -101,7 +107,7 @@ MODALITY_BY_EXTENSION: dict[str, str] = {
     "png": "image", "jpg": "image", "jpeg": "image", "webp": "image",
     "wav": "audio", "mp3": "audio", "flac": "audio",
 }
-DATA_EXTENSIONS = frozenset(MODALITY_BY_EXTENSION)
+DATA_EXTENSIONS = frozenset(MODALITY_BY_EXTENSION)                                   # 데이터로 치는 확장자
 MEDIA_EXTENSIONS = frozenset({"png", "jpg", "jpeg", "webp", "wav", "mp3", "flac"})   # 폴더 단위(이미지끼리, 오디오끼리)로 묶는 파일. 나머지는 파일마다
 FORMAT_ALIASES = {"jpeg": "jpg"}                                                      # 같은 형식의 다른 확장자는 이름에서 하나로
 # 샤드: 한 분할을 크기 때문에 여러 조각으로 나눈 파일. train-00001-of-00004.parquet, part-0001.csv. 조각들은 원소 하나로 합친다
@@ -115,7 +121,7 @@ _NON_DATA_NAME = re.compile(r"^(requirements[\w.-]*\.txt|readme.*|license.*|noti
                             r"|tsconfig\.json|.*config\.json|manifest\.json|composer\.json"
                             r"|dataset_info\.json|dataset_dict\.json|state\.json)$", re.IGNORECASE)
 
-# 허브 modality:<x> 태그 → v0.6 허용값. 태그가 있으면 이것을 쓰고, 없을 때만 task_categories 로 추론한다.
+# 허브 modality:<x> 태그 → v0.6 허용값. 태그가 있으면 이것을 쓰고, 없을 때만 task_categories 로 추론한다
 MODALITY_BY_TAG: dict[str, str] = {"text": "text", "image": "image", "audio": "audio", "video": "video",
                                    "tabular": "structured", "timeseries": "timeseries", "graph": "graph"}
 
@@ -137,11 +143,11 @@ LOCAL_BUILDERS = frozenset({"csv", "json", "jsonl", "parquet", "text", "arrow", 
 
 JSON_PARSE_LIMIT = 64 * 1024 ** 2               # json 배열 길이를 세려고 통째로 읽는 상한
 CSV_FIELD_LIMIT = 2 ** 31 - 1                   # csv 모듈 기본값 131072 는 문서 하나가 한 칸인 NLP 표에 모자란다
-# 파일 하나를 읽다 나는 예외 — 크기·해시만 적고 계속 간다
+# 파일 하나를 읽다 나는 예외. 통계 없이 크기만 적고 계속 간다
 _READ_ERRORS = (OSError, ValueError, UnicodeDecodeError, zipfile.BadZipFile, csv.Error, SyntaxError, TypeError, AttributeError)
 STATISTIC_KEYS = ("min", "max", "mean", "median", "std")      # datasets-server 가 숫자형 열에 주는 통계. v0.6 의 예시(mean, median, range …)와 같은 계열
 MEASURE_BY_COLUMN_TYPE = {"string_text": "length", "list": "length", "image": "width", "audio": "duration"}   # 숫자가 아닌 열은 무엇의 통계인지
-LABEL_COLUMN_TYPES = frozenset({"class_label", "string_label", "bool"})
+LABEL_COLUMN_TYPES = frozenset({"class_label", "string_label", "bool"})   # datasets-server 의 라벨 열 종류 (n_unique·mode·frequencies 를 낸다)
 FREQUENCIES_LIMIT = 10                                        # 범주가 이보다 많으면 frequencies·mode 는 적지 않는다 (n_unique 만)
 STATISTICS_REQUEST_LIMIT = 12                                 # 데이터셋 하나에 config×split 통계 조회 상한
 STATISTICS_FILE_LIMIT = JSON_PARSE_LIMIT                      # 로컬 파일 열 통계는 이 크기까지만 (값을 메모리에 올린다)
@@ -151,15 +157,15 @@ STATISTICS_FILE_LIMIT = JSON_PARSE_LIMIT                      # 로컬 파일 �
 
 def generate_dbom(doc: dict, scan_dir: str | None, data_paths: Iterable[str] = (),
                       model_infos: dict | None = None, hub_reachable: bool | None = None, facts: Facts | None = None) -> dict:
-    """D-BOM 단계. 문서(cdxgen 이 내고 M-BOM 보강이 채운 것)에 데이터셋 컴포넌트를 더하고 단계 줄을 찍는다
-    ("4 datasets" · "4 datasets (huggingface.co unreachable, hub details skipped)"). 데이터 파일이 하나도 없던 --data 경로와, 허브에 닿는데
-    조회가 안 된 --data 허브 데이터셋은 경고 줄로 하나씩 찍는다. 찾은 것이 없으면 문서는 바이트 단위로 그대로다. 허브 조회는 common/hub.py 로
-    한다: hf_reachable, fetch_model_info, fetch_dataset_info, fetch_dataset_size, fetch_dataset_statistics.
-    scan_dir 는 코드와 로컬 모델 카드를 읽을 디렉터리이고, None 이면(이미지를 풀지 못했으면) 거기서 찾는 것은 없고 --data 로 준 것만 만든다.
-    data_paths 는 scan --data 값들로, 로컬 데이터 경로이거나 hf://datasets/<id>[@<리비전>] 꼴의 허브 데이터셋이다 (_split_data_args).
-    model_infos 는 M-BOM 보강이 받아 둔 허브 모델 id → Hub API 응답이고, 주면 허브 모델 카드를 다시 묻지 않는다. hub_reachable 은
-    M-BOM 보강이 허브에 닿는지 본 결과이고, None 이면 물을 것이 있을 때 여기서 묻는다.
-    facts 를 주면 모델 카드 데이터셋의 역할(학습·평가)과 허브 응답의 lastModified 를 거기 적는다."""
+    """D-BOM 을 생성하고 단계 줄을 찍는다. 문서에 데이터셋 컴포넌트를 더해 돌려준다. 찾은 것이 없으면 문서는 바이트 단위로 그대로다.
+        doc             cdxgen 이 내고 M-BOM 보강이 채운 문서
+        scan_dir        코드와 로컬 모델 카드를 읽을 디렉터리. None 이면 --data 로 준 것만 만든다
+        data_paths      --data 값들 (로컬 경로, hf://datasets/<id>[@<리비전>])
+        model_infos     허브 모델 id → Hub API 응답. 주면 허브 모델 카드를 다시 묻지 않는다
+        hub_reachable   허브에 닿는지. None 이면 물을 것이 있을 때 여기서 묻는다
+        facts           모델 카드 데이터셋의 역할(학습·평가)과 허브 응답의 lastModified 를 적을 곳
+    단계 줄은 "4 datasets" 또는 "4 datasets (huggingface.co unreachable, hub details skipped)" 다.
+    데이터 파일이 하나도 없는 --data 경로와, 허브에 닿는데 조회가 안 된 --data 허브 데이터셋은 경고 줄로 하나씩 찍는다."""
     local_paths, hub_data = _split_data_args(data_paths)          # hub_data: --data 로 준 허브 데이터셋 {id: 리비전} (안 주면 None)
     components: list[dict] = doc.setdefault("components", [])
     by_hf_id: dict[str, dict] = {}
@@ -235,9 +241,10 @@ def generate_dbom(doc: dict, scan_dir: str | None, data_paths: Iterable[str] = (
 
 
 def check_data_args(values: Iterable[str]) -> None:
-    """scan --data 값들을 도구를 돌리기 전에 본다. 문제가 있으면 그 이유들을 담은 StopError 다. 앞의 확인에서 걸리면 뒤는 보지 않는다.
-    hf:// 로 시작하는 값이 데이터셋 저장소 하나를 가리키는가 → 로컬 경로가 있는가 → 허브 데이터셋의 리비전이 허브에 있는가
-    (저장소는 있는데 그 리비전이 없다고 답한 것만 오류다)."""
+    """--data 값들을 확인한다. 문제가 있으면 그 이유들을 담은 StopError 다. 앞의 확인에서 걸리면 뒤는 보지 않는다.
+        hf:// 값      데이터셋 저장소 하나를 가리키는가 (hf://datasets/<id>[@<리비전>])
+        로컬 경로     있는가
+        허브 리비전   허브에 있는가. 저장소는 있는데 그 리비전이 없다고 답한 것(404)만 오류다"""
     # ① hf:// 값의 꼴을 보며 로컬 경로와 허브 데이터셋으로 나눈다. 꼴이 틀리면 그 오류 하나로 끝낸다
     try:
         local, hub_data = _split_data_args(values)
@@ -254,10 +261,9 @@ def check_data_args(values: Iterable[str]) -> None:
 
 
 def _split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | None]]:
-    """scan --data 값들을 로컬 데이터 경로와 허브 데이터셋으로 가른다. 허브 데이터셋은 hf://datasets/<id>[@<리비전>] 이다.
-    돌려주는 것: (로컬 경로 목록, 허브 데이터셋 {id: 리비전}). 리비전을 안 주면 None 이다.
+    """--data 값들을 (로컬 경로 목록, 허브 데이터셋 {id: 리비전})으로 가른다. 리비전을 안 주면 None 이다.
     같은 id 를 같은 리비전으로 두 번 주면 한 번으로 친다.
-    hf:// 로 시작하는데 데이터셋 저장소 하나를 가리키지 않거나, 같은 id 를 다른 리비전으로 주면 ValueError."""
+    hf:// 로 시작하는데 hf://datasets/<id>[@<리비전>] 꼴이 아니거나, 같은 id 를 다른 리비전으로 주면 ValueError 다."""
     local: list[str] = []                                         # 로컬 데이터 경로
     hub_data: dict[str, str | None] = {}                          # 허브 데이터셋 {id: 리비전}
     for value in values:
@@ -276,20 +282,19 @@ def _split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | 
 
 
 def _hub_data_arg(hf_id: str, revision: str | None = None) -> str:
-    """허브 데이터셋 id 와 리비전을 --data 표기로."""
+    """허브 데이터셋 id 와 리비전을 --data 표기로 돌려준다 (hf://datasets/<id>[@<리비전>])."""
     return HF_DATA_ARG + hf_id + (f"@{revision}" if revision else "")
 
 
 def _missing_revisions(hub_data: dict[str, str | None]) -> list[tuple[str, str]]:
-    """--data 로 리비전을 준 허브 데이터셋 가운데, 저장소는 있는데 그 리비전이 없다고 허브가 답한(404) 것의 (--data 표기, 허브의 오류 문구).
-    check_data_args 가 불러 입력 실수로 멈춘다. 허브에는 common/hub.py 로 묻는다. 저장소가 없거나 비공개라 401 이거나
-    허브에 닿지 않으면 판단하지 않는다 (스캔은 이름과 리비전을 남기고 경고한다)."""
+    """--data 로 리비전을 준 허브 데이터셋 가운데 그 리비전이 없는 것의 (--data 표기, 허브의 오류 글)를 돌려준다.
+    저장소는 있는데 그 리비전이 없다고 허브가 답한 것(404)만이다. 401(저장소가 없거나 비공개)이거나 허브에 닿지 않으면 판단하지 않는다."""
     pinned = sorted((hf_id, revision) for hf_id, revision in hub_data.items() if revision)   # 리비전을 준 것만 본다
     if not pinned or not hub.hf_reachable():                      # 볼 것이 없거나 허브에 닿지 않으면 판단하지 않는다
         return []
     out: list[tuple[str, str]] = []
     for hf_id, revision in pinned:
-        error = hub.fetch_revision_error(hf_id, revision)         # 허브에 그 리비전을 묻는다. HTTP 오류면 (상태 번호, 오류 문구), 아니면 None
+        error = hub.fetch_revision_error(hf_id, revision)         # 허브에 그 리비전을 묻는다. HTTP 오류면 (상태 번호, 오류 글), 아니면 None
         if error and error[0] == 404:                             # 404 만 리비전이 없는 것으로 친다 (401·그 밖의 오류는 넘어간다)
             out.append((_hub_data_arg(hf_id, revision), error[1]))
     return out
@@ -298,6 +303,7 @@ def _missing_revisions(hub_data: dict[str, str | None]) -> list[tuple[str, str]]
 # ── 허브 데이터셋 컴포넌트 ──────────────────────────────────────────────────────
 
 def _new_hf_component(hf_id: str) -> dict:
+    """허브 데이터셋 id 로 type=data 컴포넌트를 만든다 (bom-ref = purl pkg:huggingface/datasets/<id>)."""
     group, _, name = hf_id.rpartition("/")
     comp: dict = {"type": DATA_TYPE}
     if group:
@@ -309,14 +315,15 @@ def _new_hf_component(hf_id: str) -> dict:
 
 
 def _hub_url(hf_id: str) -> str:
+    """허브 데이터셋 페이지의 주소를 돌려준다."""
     return f"https://huggingface.co/datasets/{hf_id}"
 
 
 # ── 소스 코드 훑기 ────────────────────────────────────────────────────────────
 
 def _scan_sources(root: Path) -> dict[str, list[tuple[str, str | None]]]:
-    """대상 디렉터리의 파이썬 소스와 노트북에서 load_dataset 으로 부른 HF id 를 찾는다.
-    id → [(그것을 부른 소스 파일의 상대 경로, revision= 문자열 또는 None)]."""
+    """디렉터리의 파이썬 소스와 노트북에서 load_dataset 으로 부른 허브 데이터셋 id 를 찾는다.
+    돌려주는 것은 id → [(부른 소스 파일의 상대 경로, revision= 문자열 또는 None)] 이다."""
     hf_ids: dict[str, list[tuple[str, str | None]]] = {}
     root_resolved = root.resolve()
     for dirpath, dirnames, filenames in os.walk(root):
@@ -336,8 +343,8 @@ def _scan_sources(root: Path) -> dict[str, list[tuple[str, str | None]]]:
 
 
 def _code_revisions(code_calls: dict[str, list[tuple[str, str | None]]]) -> dict[str, str]:
-    """코드가 load_dataset(..., revision="…") 로 리비전 하나만 정해 부른 id → 그 리비전. 같은 id 를 리비전을 달리하거나 리비전 없이도
-    부르면 어느 것인지 정하지 않고(최신으로 묻는다) 알린다."""
+    """코드가 load_dataset(..., revision="…") 로 리비전 하나만 정해 부른 id → 그 리비전을 돌려준다.
+    같은 id 를 리비전을 달리하거나 리비전 없이도 부르면 정하지 않고(최신으로 묻는다) 알린다."""
     out: dict[str, str] = {}
     for hf_id, calls in code_calls.items():
         revisions = {revision for _, revision in calls}
@@ -350,7 +357,7 @@ def _code_revisions(code_calls: dict[str, list[tuple[str, str | None]]]) -> dict
 
 
 def _parse_python(path: Path) -> list[tuple[str, str | None]]:
-    """소스 하나(.py 또는 .ipynb)에서 load_dataset 으로 부른 (HF 데이터셋 id, revision= 문자열 또는 None) 들. 파싱이 안 되면 건너뛰고 알린다.
+    """소스 하나(.py, .ipynb)에서 load_dataset 으로 부른 (허브 데이터셋 id, revision= 문자열 또는 None) 들을 돌려준다. 파싱이 안 되면 건너뛰고 알린다.
     첫 인자가 로컬 빌더(csv, json …)이거나 경로·파일 이름이면 허브 id 가 아니라 넘긴다. revision 이 변수면 None 이다."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -374,9 +381,8 @@ def _parse_python(path: Path) -> list[tuple[str, str | None]]:
 
 def _datasets_from_model_cards(doc: dict, hub_models: list[tuple[dict, str]], by_hf_id: dict[str, dict],
                                infos: dict | None = None, facts: Facts | None = None) -> None:
-    """허브 모델마다 모델 카드의 데이터셋을 데이터셋 컴포넌트로 만들어 잇는다 (_link_model_datasets). 모델 카드는 infos
-    (M-BOM 보강이 받아 둔 Hub API 응답)에서 읽고, infos 가 없으면 허브에서 받는다. 모델 카드를 못 읽었거나 데이터셋이 없는
-    모델은 손대지 않는다."""
+    """허브 모델마다 모델 카드의 데이터셋을 컴포넌트로 만들어 모델에 잇는다. 모델 카드는 infos(허브 모델 id → Hub API 응답)에서 읽고,
+    infos 가 없으면 허브에서 받는다. 모델 카드를 못 읽었거나 데이터셋이 없는 모델은 그대로 둔다."""
     for model, model_id in hub_models:
         info = infos.get(model_id) if infos is not None else hub.fetch_model_info(model_id)
         card = (info or {}).get("cardData")
@@ -386,10 +392,9 @@ def _datasets_from_model_cards(doc: dict, hub_models: list[tuple[dict, str]], by
 
 
 def _datasets_from_local_model_cards(doc: dict, root: Path, by_hf_id: dict[str, dict], facts: Facts | None = None) -> None:
-    """로컬 모델 폴더의 README.md YAML 헤더에서 datasets(학습)와 model-index 결과의 평가 데이터셋(dataset.type)을 읽어 허브 모델
-    카드와 같게 잇는다. 읽을 README 는 cdxgen 이 모델 컴포넌트에 남긴 evidence 에서 온다. cdxgen 은 datasets: 를 데이터셋
-    컴포넌트로 만들어 의존 관계는 다 잇지만 modelCard 의 datasets 에는 마지막 ref 하나만 남기고, 평가 데이터셋은 표시
-    이름(dataset.name)만 이름뿐인 항목으로 적어 두므로 둘 다 ref 로 다시 적는다."""
+    """로컬 모델 README.md 의 YAML 헤더에서 datasets(학습)와 model-index 의 평가 데이터셋(dataset.type)을 읽어 모델에 잇는다.
+    cdxgen 은 datasets: 의 의존 관계는 다 잇지만 modelCard 의 datasets 에는 마지막 ref 하나만 남기고, 평가 데이터셋은
+    표시 이름(dataset.name)만 적어 두므로 둘 다 ref 로 다시 적는다."""
     try:
         root_resolved = root.resolve()
     except OSError:
@@ -407,9 +412,9 @@ def _datasets_from_local_model_cards(doc: dict, root: Path, by_hf_id: dict[str, 
 
 
 def _datasets_named_by_models(doc: dict, by_hf_id: dict[str, dict], facts: Facts | None = None) -> None:
-    """모델카드 datasets 에 ref 없이 이름만 적힌 owner/name 꼴의 허브 id 를 데이터셋 컴포넌트로 잇는다. cdxgen 은 GGUF 헤더의
-    general.datasets 를 이렇게 적는다 (contents.url 에도 id 를 그대로 둔다). 모델 파일 위치를 데이터셋의 evidence 로 더한다.
-    general.datasets 는 학습 데이터셋이라 역할은 training 이다."""
+    """모델카드 datasets 에 ref 없이 이름만 적힌 owner/name 꼴의 허브 id 를 데이터셋 컴포넌트로 만들어 모델에 잇는다.
+    cdxgen 이 GGUF 헤더의 general.datasets 를 이렇게 적는다 (contents.url 에도 id 를 그대로 둔다).
+    학습 데이터셋이라 역할은 training 이고, 모델 파일 위치를 데이터셋의 evidence 에 더한다."""
     for model in [c for c in doc["components"] if c.get("type") == MODEL_TYPE]:
         entries = ((model.get("modelCard") or {}).get("modelParameters") or {}).get("datasets") or []
         ids = _unique(e["name"].strip() for e in entries if isinstance(e, dict) and not e.get("ref") and isinstance(e.get("name"), str)
@@ -421,7 +426,7 @@ def _datasets_named_by_models(doc: dict, by_hf_id: dict[str, dict], facts: Facts
 
 
 def _card_files(model: dict, root: Path, root_resolved: Path) -> list[Path]:
-    """cdxgen 이 모델 컴포넌트에 남긴 evidence.occurrences 중 README.md. 대상 밖을 가리키면 버린다."""
+    """모델 컴포넌트의 evidence.occurrences 에 있는 README.md 파일들을 돌려준다. 디렉터리 밖을 가리키는 것은 뺀다."""
     found: list[Path] = []
     for occurrence in (model.get("evidence") or {}).get("occurrences") or []:
         location = occurrence.get("location") if isinstance(occurrence, dict) else None
@@ -434,7 +439,7 @@ def _card_files(model: dict, root: Path, root_resolved: Path) -> list[Path]:
 
 
 def _read_card_header(path: Path, rel: str) -> dict | None:
-    """모델 카드(README.md) 맨 앞의 YAML 헤더. 헤더가 없으면 None, 읽지 못하면 알리고 None."""
+    """모델 카드(README.md) 맨 앞의 YAML 헤더를 돌려준다. 헤더가 없으면 None, 읽지 못하면 알리고 None 이다."""
     try:
         if path.stat().st_size > CARD_MAX_BYTES:
             detail(f"[dataset] {rel}: model card skipped, larger than {CARD_MAX_BYTES // 1024 ** 2} MB")
@@ -450,10 +455,10 @@ def _read_card_header(path: Path, rel: str) -> dict | None:
 def _link_model_datasets(doc: dict, model: dict, ids: list[str], by_hf_id: dict[str, dict],
                          shown: Iterable[str] = (), location: str | None = None,
                          facts: Facts | None = None, roles: dict[str, set[str]] | None = None) -> None:
-    """ids 마다 데이터셋 컴포넌트를 찾거나 만들어, 모델카드 modelParameters.datasets 에 ref 로 적고 모델이 dependsOn 한다.
-    같은 데이터셋을 이름만 적은 항목(이름이 id 이거나 shown 에 든 표시 이름)은 ref 로 바뀐다. location 은 데이터셋을 적은
-    파일이라 데이터셋 컴포넌트의 evidence 에 더한다. 루트는 잇지 않는다. roles 는 id → 역할(training·evaluation)이고
-    facts 가 있으면 (모델, 데이터셋) 쌍의 역할로 적는다."""
+    """ids 마다 데이터셋 컴포넌트를 찾거나 만들어, 모델카드 modelParameters.datasets 에 ref 로 적고 모델이 dependsOn 하게 한다. 루트는 잇지 않는다.
+        shown      모델카드에 이름만 적힌 항목의 표시 이름. 이름이 id 이거나 여기 든 항목은 ref 로 바뀐다
+        location   데이터셋을 적은 파일. 데이터셋 컴포넌트의 evidence 에 더한다
+        roles      id → 역할 (training, evaluation). facts 가 있으면 (모델, 데이터셋) 쌍의 역할로 적는다"""
     components = doc["components"]
     refs: list[str] = []
     for hf_id in ids:
@@ -481,8 +486,8 @@ def _link_model_datasets(doc: dict, model: dict, ids: list[str], by_hf_id: dict[
 
 
 def _model_card_dataset_ids(card, model_id: str) -> list[str]:
-    """모델 카드 YAML 헤더(Hub API 응답의 cardData, 로컬은 README.md)의 datasets 와 model-index 결과의 dataset.type. 둘 다
-    허브 데이터셋 id 를 적는 자리다. 순서는 datasets 다음 model-index, 겹치면 한 번. 허브 id 꼴이 아닌 것은 건너뛰고 알린다."""
+    """모델 카드 YAML 헤더(Hub API 응답의 cardData, 로컬은 README.md)의 datasets 와 model-index 의 dataset.type 에 적힌 허브 데이터셋 id 를 돌려준다.
+    순서는 datasets 다음 model-index 이고 겹치면 한 번이다. 허브 id 꼴이 아닌 것은 건너뛰고 알린다."""
     ids: list[str] = []
     for name, _ in _card_dataset_names(card):
         if name in ids:
@@ -495,7 +500,7 @@ def _model_card_dataset_ids(card, model_id: str) -> list[str]:
 
 
 def _model_card_dataset_roles(card) -> dict[str, set[str]]:
-    """허브 id 꼴인 데이터셋마다의 역할. datasets 는 training, model-index 결과의 dataset 은 evaluation (둘 다면 둘 다)."""
+    """허브 id 꼴인 데이터셋 → 역할을 돌려준다. datasets 는 training, model-index 의 dataset 은 evaluation 이다 (둘 다면 둘 다)."""
     roles: dict[str, set[str]] = {}
     for name, role in _card_dataset_names(card):
         if _looks_like_hub_id(name):
@@ -504,7 +509,7 @@ def _model_card_dataset_roles(card) -> dict[str, set[str]]:
 
 
 def _card_dataset_names(card) -> list[tuple[str, str]]:
-    """모델 카드의 (데이터셋 이름, 역할). datasets 다음 model-index 순서, 빈 이름은 뺀다."""
+    """모델 카드의 (데이터셋 이름, 역할)을 돌려준다. datasets 다음 model-index 순서이고 빈 이름은 뺀다."""
     if not isinstance(card, dict):
         return []
     names = [(v, "training") for v in _as_list(card.get("datasets")) if isinstance(v, str)]
@@ -513,7 +518,7 @@ def _card_dataset_names(card) -> list[tuple[str, str]]:
 
 
 def _model_index_datasets(card: dict) -> list[dict]:
-    """model-index 결과마다의 dataset 객체 ({name, type, config, split}). 모양이 다른 항목은 넘긴다."""
+    """model-index 결과마다의 dataset 객체({name, type, config, split})를 돌려준다. 모양이 다른 항목은 넘긴다."""
     out: list[dict] = []
     for entry in _as_list(card.get("model-index")):
         for result in _as_list(entry.get("results")) if isinstance(entry, dict) else []:
@@ -524,7 +529,7 @@ def _model_index_datasets(card: dict) -> list[dict]:
 
 
 def _callee(func: ast.expr) -> str | None:
-    """호출 대상 이름. load_dataset(…) 과 datasets.load_dataset(…) 모두 "load_dataset"."""
+    """호출 대상의 이름을 돌려준다. load_dataset(…) 과 datasets.load_dataset(…) 모두 "load_dataset" 이다."""
     if isinstance(func, ast.Name):
         return func.id
     if isinstance(func, ast.Attribute):
@@ -533,11 +538,12 @@ def _callee(func: ast.expr) -> str | None:
 
 
 def _string(node: ast.expr | None) -> str | None:
+    """문자열 상수면 그 값을, 아니면 None 을 돌려준다."""
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
 def _looks_like_hub_id(text: str) -> bool:
-    """"owner/name" 또는 확장자 없는 맨 이름. 경로(./, ../, \\)와 마지막 조각에 확장자가 붙은 것(script.py, x.xlsx)은 아니다.
+    """허브 id 로 보이는가 ("owner/name" 또는 확장자 없는 맨 이름). 경로(./, ../, \\)와 마지막 조각에 확장자가 붙은 것(script.py, x.xlsx)은 아니다.
     허브 id 에도 점은 올 수 있어(v0.1, Qwen2.5-Math) 숫자만이거나 영숫자가 아닌 글자가 섞인 꼬리는 확장자로 보지 않는다."""
     if not HF_ID.match(text) or text.startswith("."):
         return False
@@ -546,13 +552,14 @@ def _looks_like_hub_id(text: str) -> bool:
 
 
 def _last_segment(text: str) -> str:
+    """경로의 마지막 조각을 돌려준다."""
     return text.replace("\\", "/").rsplit("/", 1)[-1]
 
 
 # ── --data 경로 → 컴포넌트 ───────────────────────────────────────────────────
 
 def _data_components(paths: Iterable[str], empty: list[str]) -> list[dict]:
-    """--data 경로마다 컴포넌트 하나. 같은 경로는 한 번만, 폴더 이름이 겹치면 bom-ref 에 -2, -3 을 붙인다.
+    """--data 경로마다 컴포넌트 하나를 만들어 돌려준다. 같은 경로는 한 번만, 폴더 이름이 겹치면 bom-ref 에 -2, -3 을 붙인다.
     한 파일은 한 컴포넌트에만 들어간다 (폴더와 그 안의 파일을 둘 다 주면 먼저 준 쪽이 가진다).
     없거나 새로 넣을 데이터 파일이 하나도 없는 경로는 empty 에 적고 건너뛴다."""
     out: list[dict] = []
@@ -599,7 +606,7 @@ def _data_components(paths: Iterable[str], empty: list[str]) -> list[dict]:
 
 
 def _classify(files: list[tuple[Path, str]]) -> tuple[list, list, list, list]:
-    """(표·레코드 파일, 매체 파일, 주석 표, 주석 파일). 주석 표는 file_name 열이 있는 metadata.csv/jsonl, 주석 파일은
+    """파일들을 (표·레코드 파일, 매체 파일, 주석 표, 주석 파일)로 가른다. 주석 표는 file_name 열이 있는 metadata.csv/jsonl, 주석 파일은
     labels/·annotations/ 폴더 아래의 파일이다. 둘 다 data[] 원소가 되지 않는다 — 데이터가 아니라 데이터에 대한 설명이다."""
     tables, media, metadata, annotations = [], [], [], []
     for path, rel in files:
@@ -616,6 +623,7 @@ def _classify(files: list[tuple[Path, str]]) -> tuple[list, list, list, list]:
 
 
 def _has_file_column(path: Path) -> bool:
+    """파일을 가리키는 열(FILE_COLUMNS)이 있는 표인가. 읽지 못하면 아니다."""
     try:
         columns = _columns_of(path, _extension(path.name)) if path.stat().st_size <= STATISTICS_FILE_LIMIT else {}
     except _READ_ERRORS:
@@ -624,7 +632,7 @@ def _has_file_column(path: Path) -> bool:
 
 
 def _table_entries(files: list[tuple[Path, str]], prefix: str | None) -> list[dict]:
-    """표·레코드 파일은 파일마다 원소 하나. 샤드(train-00001-of-00004.parquet)는 같은 분할끼리 원소 하나로 합친다."""
+    """표·레코드 파일마다 data[] 원소 하나의 분석을 돌려준다. 샤드(train-00001-of-00004.parquet)는 같은 분할끼리 원소 하나로 합친다."""
     shards: dict[tuple[str, str, str], list[tuple[Path, str]]] = {}
     out: list[dict] = []
     for path, rel in files:
@@ -648,7 +656,7 @@ def _table_entries(files: list[tuple[Path, str]], prefix: str | None) -> list[di
 
 
 def _analyze_shards(group: list[tuple[Path, str]], folder: str, stem: str, ext: str, prefix: str | None) -> dict:
-    """샤드 묶음 하나. 크기는 합치고, 통계는 조각들의 열 값을 이어 붙여 낸다 (합쳐서 64 MB 까지)."""
+    """샤드 묶음 하나의 분석을 돌려준다. 크기는 합치고, 통계는 조각들의 열 값을 이어 붙여 낸다 (합쳐서 64 MB 까지)."""
     rel_dir = f"{folder}/" if folder != "." else ""
     display = f"{prefix}/{rel_dir}{stem}-*.{ext}" if prefix else f"{rel_dir}{stem}-*.{ext}"
     out: dict = {"path": display, "format": ext, "modality": MODALITY_BY_EXTENSION.get(ext, "other"), "group": True,
@@ -669,13 +677,13 @@ def _analyze_shards(group: list[tuple[Path, str]], folder: str, stem: str, ext: 
 
 
 def _media_groups(files: list[tuple[Path, str]], prefix: str | None, name: str) -> list[dict]:
-    """매체 파일을 (폴더, 모달리티) 단위로 묶는다. ImageFolder 처럼 확장자를 가리지 않고 한 폴더의 이미지 전부(오디오 전부)가
-    묶음 하나이고, 묶음 하나가 data[] 원소 하나다: 파일 수와 크기 합만 적고 내용은 읽지 않는다.
-    이름은 <prefix>/<폴더>/*.<형식> (형식이 섞이면 *.{jpg,png}, 폴더 바로 아래면 <prefix>/*.<형식>). 파일 하나를 지목했으면(prefix 없음) 그 파일 이름.
-    한 폴더 아래 하위 폴더 둘 이상이 같은 형식의 매체만 들고 있으면 클래스 폴더(train/cat, train/dog)로 보고 그 폴더 하나로
-    합치며, Hugging Face ImageFolder·AudioFolder 규약대로 파일 바로 위 폴더 이름이 라벨이 되어 label 통계(n_unique·mode·frequencies)를
-    낸다. train/animals/cat 처럼 깊어도 라벨은 cat 이고, 깊이가 섞이면 합치되 라벨은 내지 않는다. train·test 같은 분할 폴더는
-    클래스가 아니라 합치지 않는다."""
+    """매체 파일을 (폴더, 모달리티) 단위로 묶어, 묶음마다 data[] 원소 하나의 분석을 돌려준다.
+    ImageFolder 처럼 확장자를 가리지 않고 한 폴더의 이미지 전부(오디오 전부)가 묶음 하나다.
+        이름          <prefix>/<폴더>/*.<형식> (형식이 섞이면 *.{jpg,png}, 폴더 바로 아래면 <prefix>/*.<형식>). 파일 하나를 줬으면(prefix 없음) 그 파일 이름
+        클래스 폴더   한 폴더 바로 아래에는 매체가 없고 하위 폴더 둘 이상에 같은 종류의 매체가 있으면 (train/cat, train/dog) 그 폴더 하나로 합친다.
+                      Hugging Face ImageFolder·AudioFolder 규약대로 파일 바로 위 폴더 이름이 라벨이고 label 통계(n_unique·mode·frequencies)를 낸다.
+                      train/animals/cat 처럼 깊어도 라벨은 cat 이다. 깊이가 섞이면 합치되 라벨은 내지 않는다
+        분할 폴더     train·test 같은 분할 폴더는 클래스가 아니라 합치지 않는다"""
     groups: dict[tuple[str, str], dict] = {}
     for path, rel in files:
         fmt = _media_format(path)
@@ -733,13 +741,13 @@ def _media_groups(files: list[tuple[Path, str]], prefix: str | None, name: str) 
 
 
 def _media_format(path: Path) -> str:
-    """확장자를 형식 이름으로 (jpeg → jpg)."""
+    """확장자를 형식 이름으로 돌려준다 (jpeg → jpg)."""
     ext = _extension(path.name)
     return FORMAT_ALIASES.get(ext, ext)
 
 
 def _merge_class_folders(parent: str, modality: str, children: list[dict]) -> dict:
-    """하위 폴더 묶음들을 부모 폴더 하나로. 라벨은 파일 바로 위 폴더 이름이고 값은 파일 수다(ImageFolder 규약). 이미 합쳐진 자식은
+    """하위 폴더 묶음들을 부모 폴더의 묶음 하나로 합친다. 라벨은 파일 바로 위 폴더 이름이고 값은 파일 수다(ImageFolder 규약). 이미 합쳐진 자식은
     그 라벨을 그대로 올린다. 파일이 바로 든 자식과 합쳐진 자식이 섞여 있으면 깊이가 달라 라벨을 내지 않는다."""
     merged = {"folder": parent, "modality": modality, "formats": set(), "group": True, "count": 0, "size": 0,
               "labels": {}, "paths": []}
@@ -761,17 +769,18 @@ def _merge_class_folders(parent: str, modality: str, children: list[dict]) -> di
 # 높이는 허브에 없지만 헤더에 같이 있어 더 낸다.
 # 파일 내용은 읽지 않고 헤더만 본다 (PNG IHDR, JPEG SOF, WebP VP8/VP8L/VP8X, WAV fmt·data, FLAC STREAMINFO, MP3 프레임 헤더와 Xing).
 
-MEDIA_HEADER_BYTES = 64 * 1024
+MEDIA_HEADER_BYTES = 64 * 1024                                # 매체 파일에서 먼저 읽는 앞부분의 크기
 MEDIA_HEADER_LIMIT = 4 * 1024 * 1024                          # JPEG 는 EXIF 뒤에 SOF 가 올 수 있어 여기까지 더 읽는다
 MEASURES_BY_MODALITY = {"image": ("width", "height"), "audio": ("duration",)}   # 통계로 내는 측정값과 그 순서
-_JPEG_SOF = frozenset({0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF})
+_JPEG_SOF = frozenset({0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF})   # JPEG 의 SOF 마커 (너비·높이가 든 프레임 헤더)
+# MP3 Layer III 의 비트레이트 표 (kbps). 키는 MPEG 버전이고 "2" 는 2 와 2.5 다
 _MP3_BITRATES = {"1": (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
                  "2": (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)}
-_MP3_SAMPLE_RATES = {"1": (44100, 48000, 32000), "2": (22050, 24000, 16000), "2.5": (11025, 12000, 8000)}
+_MP3_SAMPLE_RATES = {"1": (44100, 48000, 32000), "2": (22050, 24000, 16000), "2.5": (11025, 12000, 8000)}   # MPEG 버전 → 샘플 레이트 표 (Hz)
 
 
 def _media_statistics(paths: list[Path], modality: str) -> list[tuple[str, str]]:
-    """묶음 안 파일들의 너비·높이(이미지) 또는 길이(오디오) 분포. 헤더를 못 읽는 파일은 뺀다. 하나도 못 읽으면 빈 목록."""
+    """묶음 안 파일들의 너비·높이(이미지) 또는 길이(오디오) 분포를 돌려준다. 헤더를 못 읽는 파일은 뺀다. 하나도 못 읽으면 빈 목록이다."""
     measures = MEASURES_BY_MODALITY.get(modality)
     if not measures:
         return []
@@ -790,7 +799,7 @@ def _media_statistics(paths: list[Path], modality: str) -> list[tuple[str, str]]
 
 
 def _media_measure(path: Path, fmt: str) -> dict[str, float] | None:
-    """헤더에서 읽은 측정값. 이미지는 {width, height} (px), 오디오는 {duration} (초). 못 읽으면 None."""
+    """헤더에서 읽은 측정값을 돌려준다. 이미지는 {width, height} (px), 오디오는 {duration} (초). 못 읽으면 None 이다."""
     with path.open("rb") as fh:
         head = fh.read(MEDIA_HEADER_BYTES)
         if fmt == "png":
@@ -815,13 +824,14 @@ def _media_measure(path: Path, fmt: str) -> dict[str, float] | None:
 
 
 def _png_size(b: bytes) -> tuple[int, int] | None:
+    """PNG 의 IHDR 에서 (너비, 높이)를 읽는다. 못 읽으면 None 이다."""
     if b[:8] != b"\x89PNG\r\n\x1a\n" or b[12:16] != b"IHDR" or len(b) < 24:
         return None
     return struct.unpack(">II", b[16:24])
 
 
 def _jpeg_size(fh, head: bytes) -> tuple[int, int] | None:
-    """마커를 따라가며 SOF(프레임 헤더)의 (너비, 높이). APP 세그먼트(EXIF 등)가 길면 더 읽는다."""
+    """JPEG 의 마커를 따라가며 SOF(프레임 헤더)의 (너비, 높이)를 읽는다. APP 세그먼트(EXIF 등)가 길면 더 읽는다. 못 읽으면 None 이다."""
     if head[:2] != b"\xff\xd8":
         return None
     data, pos = head, 2
@@ -850,6 +860,7 @@ def _jpeg_size(fh, head: bytes) -> tuple[int, int] | None:
 
 
 def _webp_size(b: bytes) -> tuple[int, int] | None:
+    """WebP 의 VP8·VP8L·VP8X 청크에서 (너비, 높이)를 읽는다. 못 읽으면 None 이다."""
     if b[:4] != b"RIFF" or b[8:12] != b"WEBP" or len(b) < 30:
         return None
     chunk = b[12:16]
@@ -865,6 +876,7 @@ def _webp_size(b: bytes) -> tuple[int, int] | None:
 
 
 def _wav_duration(b: bytes, size: int) -> float | None:
+    """WAV 의 fmt·data 청크에서 길이(초)를 읽는다 (데이터 바이트 수 ÷ 초당 바이트 수). 못 읽으면 None 이다."""
     if b[:4] != b"RIFF" or b[8:12] != b"WAVE":
         return None
     pos, byte_rate, data_size = 12, None, None
@@ -882,6 +894,7 @@ def _wav_duration(b: bytes, size: int) -> float | None:
 
 
 def _flac_duration(b: bytes) -> float | None:
+    """FLAC 의 STREAMINFO 에서 길이(초)를 읽는다 (총 샘플 수 ÷ 샘플 레이트). 못 읽으면 None 이다."""
     if b[:4] != b"fLaC" or len(b) < 42 or b[4] & 0x7F != 0:   # 첫 메타데이터 블록은 STREAMINFO(0) 여야 한다
         return None
     v = int.from_bytes(b[18:26], "big")                       # STREAMINFO 10~17 바이트: 샘플 레이트 20비트, 채널 3, 비트 5, 총 샘플 36
@@ -890,7 +903,7 @@ def _flac_duration(b: bytes) -> float | None:
 
 
 def _mp3_duration(b: bytes, size: int) -> float | None:
-    """ID3v2 태그를 건너뛰고 첫 프레임 헤더를 읽는다. Xing/Info 헤더가 있으면 프레임 수로, 없으면 고정 비트레이트로 본다."""
+    """MP3 의 길이(초)를 읽는다. ID3v2 태그를 건너뛰고 첫 프레임 헤더를 본다. Xing/Info 헤더가 있으면 프레임 수로, 없으면 고정 비트레이트로 셈한다. 못 읽으면 None 이다."""
     pos = 0
     if b[:3] == b"ID3" and len(b) >= 10:
         pos = 10 + (((b[6] & 0x7F) << 21) | ((b[7] & 0x7F) << 14) | ((b[8] & 0x7F) << 7) | (b[9] & 0x7F)) + (10 if b[5] & 0x10 else 0)
@@ -915,7 +928,7 @@ def _mp3_duration(b: bytes, size: int) -> float | None:
 
 
 def _metadata_statistics(metadata: list[tuple[Path, str]], name: str) -> list[tuple[str, str]]:
-    """주석 표(metadata.csv/jsonl)의 열 통계. 파일을 가리키는 열은 빼고, 표가 있는 폴더 이름(맨 위면 데이터셋 이름)을 앞에 붙인다."""
+    """주석 표(metadata.csv/jsonl)의 열 통계를 돌려준다. 파일을 가리키는 열은 빼고, 표가 있는 폴더 이름(맨 위면 데이터셋 이름)을 앞에 붙인다."""
     out: list[tuple[str, str]] = []
     for path, rel in sorted(metadata, key=lambda f: f[1]):
         folder = PurePosixPath(rel).parent.as_posix()
@@ -933,7 +946,7 @@ def _metadata_statistics(metadata: list[tuple[Path, str]], name: str) -> list[tu
 
 
 def _data_files(base: Path) -> list[tuple[Path, str]]:
-    """지목한 폴더 아래의 데이터 파일 (경로, 폴더 기준 상대 경로). 상대 경로 정렬 순이라 결정적이다."""
+    """폴더 아래의 데이터 파일 (경로, 폴더 기준 상대 경로)를 상대 경로 순으로 돌려준다."""
     found: list[tuple[Path, str]] = []
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
@@ -951,6 +964,10 @@ def _data_files(base: Path) -> list[tuple[Path, str]]:
 
 
 def _data_component(ref: str, name: str, analyses: list[dict], extra_size: int = 0, extra_stats: list[tuple[str, str]] = ()) -> dict:
+    """--data 경로 하나의 컴포넌트를 만든다. 규제 필드는 size·modality·statistics 만 채운다.
+        analyses      data[] 원소마다의 분석 (path, size, modality, statistics)
+        extra_size    주석 표와 주석 파일의 크기 합. size 에 더한다
+        extra_stats   주석 표의 열 통계. statistics 뒤에 붙인다"""
     comp: dict = {"type": DATA_TYPE, "name": name, "bom-ref": f"{LOCAL_DATASET_REF_PREFIX}{ref}@"}
     comp["data"] = [_component_data(a) for a in analyses]
     facts = {                                                     # provenance·availability 는 비운다: 파일이 어디서 왔는지,
@@ -963,12 +980,12 @@ def _data_component(ref: str, name: str, analyses: list[dict], extra_size: int =
 
 
 def _component_data(a: dict) -> dict:
-    """data[] 원소: 종류와 이름뿐이다. 파일 사실(크기·해시·행 수)은 정의서에 없는 키라 적지 않고, 값은 컴포넌트의 규제 필드로 모은다."""
+    """data[] 원소를 만든다 (type 과 name 뿐). 파일 사실(크기·해시·행 수)은 정의서에 없는 키라 적지 않고, 값은 컴포넌트의 규제 필드로 모은다."""
     return {"type": "dataset", "name": a["path"]}
 
 
 def _local_statistics(analyses: list[dict], force_prefix: bool = False) -> list[tuple[str, str]]:
-    """원소별 열 통계를 모은다. 원소가 둘 이상이면(또는 주석 통계가 따로 있으면) 폴더 기준 경로(확장자 뺀)를 앞에 붙여
+    """원소별 통계를 하나로 모은다. 원소가 둘 이상이면(또는 주석 통계가 따로 있으면) 폴더 기준 경로(확장자 뺀)를 앞에 붙여
     허브의 split 자리처럼 쓴다."""
     many = len(analyses) > 1 or force_prefix
     out: list[tuple[str, str]] = []
@@ -979,7 +996,7 @@ def _local_statistics(analyses: list[dict], force_prefix: bool = False) -> list[
 
 
 def _analyze_file(path: Path, rel: str) -> dict:
-    """표준 라이브러리로 읽는 파일 사실: 크기·형식·모달리티와, 표 형식이면 열 통계 (64 MB 까지). 내용을 못 읽으면 크기만."""
+    """파일 하나의 분석(크기·형식·모달리티, 표 형식이면 64 MB 까지 열 통계)을 돌려준다. 내용을 못 읽으면 통계는 없다."""
     ext = _extension(path.name)
     out: dict = {"path": rel, "size": path.stat().st_size, "format": ext, "modality": MODALITY_BY_EXTENSION.get(ext, "other")}
     if out["size"] > STATISTICS_FILE_LIMIT:
@@ -995,7 +1012,7 @@ def _analyze_file(path: Path, rel: str) -> dict:
 
 
 def _file_statistics(path: Path, ext: str) -> list[tuple[str, str]]:
-    """표 형식 파일의 열마다 통계 (종류, 값). 열 이름이 앞에 붙는다. 모르는 형식은 빈 목록."""
+    """표 형식 파일의 열마다 통계 (종류, 값)을 돌려준다. 종류 앞에 열 이름이 붙는다. 모르는 형식은 빈 목록이다."""
     out: list[tuple[str, str]] = []
     for name, values in _columns_of(path, ext).items():
         out += [(f"{name}:{kind}", value) for kind, value in _values_statistics(values)]
@@ -1003,7 +1020,7 @@ def _file_statistics(path: Path, ext: str) -> list[tuple[str, str]]:
 
 
 def _columns_of(path: Path, ext: str) -> dict[str, list]:
-    """열 이름 → 값 목록. 값은 스칼라(문자열·숫자·bool·None)만, 중첩 값이 있는 열은 뺀다."""
+    """파일의 열 이름 → 값 목록을 돌려준다. 값은 스칼라(문자열·숫자·bool·None)만이고, 중첩 값이 있는 열은 뺀다."""
     if ext in ("csv", "tsv"):
         csv.field_size_limit(max(csv.field_size_limit(), CSV_FIELD_LIMIT))
         with path.open(encoding="utf-8", errors="replace", newline="") as fh:
@@ -1031,6 +1048,7 @@ def _columns_of(path: Path, ext: str) -> dict[str, list]:
 
 
 def _columns_of_records(records: list) -> dict[str, list]:
+    """레코드(dict) 목록의 열 이름 → 값 목록을 돌려준다. 중첩 값(dict, list)이 있는 열은 뺀다."""
     columns: dict[str, list] = {}
     nested: set[str] = set()
     dicts = [r for r in records if isinstance(r, dict)]
@@ -1047,6 +1065,7 @@ def _columns_of_records(records: list) -> dict[str, list]:
 
 
 def _columns_of_table(path: Path, ext: str) -> dict[str, list]:
+    """parquet·arrow·feather 파일의 열 이름 → 값 목록을 돌려준다 (숫자·bool·문자열 열만). pyarrow 가 없으면 빈 dict 다."""
     try:
         import pyarrow as pa
         import pyarrow.feather as feather
@@ -1071,7 +1090,7 @@ def _columns_of_table(path: Path, ext: str) -> dict[str, list]:
 
 
 def _values_statistics(values: list) -> list[tuple[str, str]]:
-    """열 값들 → 통계. 맨 앞은 nan_count(None 과 빈 문자열의 개수. CSV 는 빈 칸 말고는 결측을 적을 방법이 없다). 나머지는
+    """열 값들의 통계를 돌려준다. 맨 앞은 nan_count(None 과 빈 문자열의 개수. CSV 는 빈 칸 말고는 결측을 적을 방법이 없다). 나머지는
     값이 있는 것만으로: 전부 숫자면 min·max·mean·median·std, 전부 bool 이거나 범주가 적고 반복되면 n_unique·mode·frequencies,
     그 밖의 글은 길이의 통계. datasets-server 가 열 종류별로 주는 것과 같은 규칙이다."""
     if not values:
@@ -1081,6 +1100,11 @@ def _values_statistics(values: list) -> list[tuple[str, str]]:
 
 
 def _present_statistics(present: list) -> list[tuple[str, str]]:
+    """값이 있는 것들의 통계를 돌려준다.
+        전부 bool            n_unique·mode·frequencies
+        전부 숫자            min·max·mean·median·std
+        범주가 적고 반복됨   n_unique·mode·frequencies (범주가 FREQUENCIES_LIMIT 이하)
+        그 밖의 글           길이의 min·max·mean·median·std"""
     if not present:
         return []
     if all(isinstance(v, bool) for v in present):
@@ -1097,7 +1121,7 @@ def _present_statistics(present: list) -> list[tuple[str, str]]:
 
 
 def _as_numbers(values: list) -> list[float] | None:
-    """모든 값이 유한한 수로 읽히면 그 목록, 하나라도 아니면 None. bool 은 수로 치지 않는다."""
+    """모든 값이 유한한 수로 읽히면 그 목록을, 하나라도 아니면 None 을 돌려준다. bool 은 수로 치지 않는다."""
     out: list[float] = []
     for v in values:
         if isinstance(v, bool):
@@ -1118,6 +1142,7 @@ def _as_numbers(values: list) -> list[float] | None:
 
 
 def _numeric_statistics(nums: list[float]) -> list[tuple[str, str]]:
+    """수들의 min·max·mean·median 과, 수가 둘 이상이면 std 를 돌려준다."""
     out = [("min", _number(min(nums))), ("max", _number(max(nums))), ("mean", _number(fmean(nums))), ("median", _number(median(nums)))]
     if len(nums) > 1:
         out.append(("std", _number(stdev(nums))))
@@ -1125,7 +1150,7 @@ def _numeric_statistics(nums: list[float]) -> list[tuple[str, str]]:
 
 
 def _label_statistics(n_unique, frequencies) -> list[tuple[str, str]]:
-    """라벨 열: n_unique, 그리고 범주가 FREQUENCIES_LIMIT 이하면 mode(최빈값, 동률이면 생략)와 frequencies(값=개수, 많은 순)."""
+    """라벨 열의 통계를 돌려준다. n_unique, 그리고 범주가 FREQUENCIES_LIMIT 이하면 mode(최빈값, 동률이면 생략)와 frequencies(값=개수, 많은 순)."""
     out: list[tuple[str, str]] = []
     if isinstance(n_unique, int) and not isinstance(n_unique, bool):
         out.append(("n_unique", str(n_unique)))
@@ -1139,7 +1164,7 @@ def _label_statistics(n_unique, frequencies) -> list[tuple[str, str]]:
 
 
 def _number(v) -> str:
-    """통계값 표기: 정수는 그대로, 실수는 소수 5자리까지 (정수값이면 정수로). datasets-server 표기와 같다."""
+    """통계값을 글로 돌려준다. 정수는 그대로, 실수는 소수 5자리까지 (정수값이면 정수로). datasets-server 표기와 같다."""
     if isinstance(v, bool):
         return str(v).lower()
     if isinstance(v, int):
@@ -1155,11 +1180,12 @@ def _number(v) -> str:
 
 def _fill_from_hub(doc: dict, by_hf_id: dict[str, dict], facts: Facts | None = None,
                    revisions: dict[str, str] | None = None, hub_data: Iterable[str] = ()) -> list[str]:
-    """허브 응답으로 채우고, 같은 데이터셋을 다른 id 로 부른 컴포넌트는 정식 id 의 컴포넌트 하나로 모은다.
-    revisions 는 id → 물을 리비전(--data 나 코드의 revision=)이다. 리비전이 있는 것은 그 리비전으로 묻고, 그 응답이 앞선 조회보다
-    우선해 정식 id 의 응답이 된다 (version 은 응답의 전체 커밋 해시). 조회가 안 되면 리비전을 version 으로 남긴다.
-    datasets-server 는 최신 리비전만 보므로 리비전이 최신이 아니면 /size·/statistics 는 묻지 않는다.
-    hub_data 는 --data 로 준 id 들이고, 돌려주는 것은 그 가운데 조회가 안 된 id 들. 허브에 닿는지는 부르는 쪽(generate_dbom)이 먼저 본다."""
+    """허브 응답으로 데이터셋 컴포넌트를 채우고, 같은 데이터셋을 다른 id 로 부른 컴포넌트는 정식 id 의 컴포넌트 하나로 모은다.
+    --data 로 준 것 가운데 조회가 안 된 id 들을 돌려준다.
+        revisions   id → 물을 리비전. 리비전으로 받은 응답이 앞선 조회보다 우선해 정식 id 의 응답이 된다 (version 은 응답의 전체 커밋 해시).
+                    조회가 안 되면 리비전을 version 으로 남긴다
+        hub_data    --data 로 준 id 들
+    datasets-server 는 최신 리비전만 보므로 리비전이 최신이 아니면 /size·/statistics 는 묻지 않는다."""
     revisions = revisions or {}
     hub_data = set(hub_data)
     info_by_canonical: dict[str, dict] = {}
@@ -1237,7 +1263,7 @@ def _fetch_statistics(hf_id: str, info: dict, size: dict | None) -> list[tuple[s
 
 
 def _config_splits(info: dict, size: dict | None) -> list[tuple[str, str]]:
-    """통계를 물을 (config, split). README 앞머리 dataset_info 에서, 없으면 /size 응답의 splits 에서. 나온 순서대로."""
+    """통계를 물을 (config, split) 을 나온 순서대로 돌려준다. README 앞머리 dataset_info 에서, 없으면 /size 응답의 splits 에서 읽는다."""
     card = info.get("cardData") or {}
     pairs: list[tuple[str, str]] = []
     for i in _as_list(card.get("dataset_info")):
@@ -1255,7 +1281,7 @@ def _config_splits(info: dict, size: dict | None) -> list[tuple[str, str]]:
 
 
 def _canonical_id(hf_id: str, info: dict | None) -> str:
-    """허브 응답의 id. 허브는 옛 이름(imdb, bookcorpus)을 정식 owner/name 으로 돌려주므로 응답의 id 가 정식 id 다. 없으면 부른 id."""
+    """정식 id 를 돌려준다. 허브는 옛 이름(imdb, bookcorpus)을 정식 owner/name 으로 돌려주므로 응답의 id 가 정식 id 다. 없으면 부른 id 다."""
     cid = (info or {}).get("id")
     cid = cid.strip("/") if isinstance(cid, str) else ""
     return cid if cid and HF_ID.match(cid) else hf_id
@@ -1275,7 +1301,7 @@ def _absorb(doc: dict, survivor: dict, loser: dict, facts: Facts | None = None) 
 
 
 def _rename(doc: dict, comp: dict, old_id: str, new_id: str, facts: Facts | None = None) -> None:
-    """컴포넌트의 id 를 정식 id 로. purl·bom-ref 는 pkg:huggingface/datasets/<id>, group/name 은 owner/name,
+    """컴포넌트의 id 를 정식 id 로 바꾼다. purl·bom-ref 는 pkg:huggingface/datasets/<id>, group/name 은 owner/name,
     data[].name 은 id 로, data[].contents.url 과 externalReferences 의 허브 주소(cdxgen 이 이름만 있는 id 로 만든
     datasets/datasets/<이름> 포함)는 정식 id 의 주소로 바꾼다. data[] 에 데이터셋 항목이 없으면(코드의 링크로 cdxgen 이 만든 것) 만든다.
     다른 컴포넌트·관계가 가리키던 bom-ref 는 따라간다 (facts 의 역할·시각도)."""
@@ -1381,7 +1407,7 @@ def _apply_hub_info(comp: dict, hf_id: str, info: dict, size: dict | None = None
 
 
 def _hub_facts(hf_id: str, info: dict, size: dict | None = None, statistics: list[tuple[str, str, dict]] = ()) -> dict:
-    """허브 응답 → 데이터셋 사실. 값이 없는 키는 비워 둔다 (추론하지 않는다). 출처 URL 은 정식 id 로.
+    """허브 응답에서 데이터셋 사실을 뽑아 돌려준다. 값이 없는 키는 비워 둔다 (추론하지 않는다). 출처 URL 은 정식 id 로.
     크기는 README 앞머리 dataset_info 의 바이트 합, 없으면 datasets-server /size 의 원본 파일 바이트.
     모달리티는 허브가 붙인 modality:<x> 태그를 먼저 보고, 태그가 없을 때만 task_categories 로 추론한다.
     통계는 datasets-server /statistics 의 열 통계 (split 이름과 열 이름이 앞에 붙는다)."""
@@ -1412,7 +1438,7 @@ def _intended_use(card: dict) -> str | None:
 
 
 def _collection_process(card: dict) -> str | None:
-    """데이터셋 카드의 annotations_creators(주석을 만든 방식)와 language_creators(내용을 만든 방식). 정해진 어휘다
+    """데이터셋 카드의 annotations_creators(주석을 만든 방식)와 language_creators(내용을 만든 방식)를 글 하나로 잇는다. 값은 정해진 어휘다
     (crowdsourced, expert-generated, machine-generated, found, no-annotation …)."""
     parts = []
     for key, label in (("annotations_creators", "annotations"), ("language_creators", "language")):
@@ -1423,7 +1449,7 @@ def _collection_process(card: dict) -> str | None:
 
 
 def _source_datasets(card: dict) -> list[str]:
-    """source_datasets 가운데 상위 데이터셋 id. 'original' 과 'extended' 는 id 가 아니고, 'extended|<id>' 는 id 만 남긴다."""
+    """source_datasets 가운데 상위 데이터셋 id 를 돌려준다. 'original' 과 'extended' 는 id 가 아니고, 'extended|<id>' 는 id 만 남긴다."""
     out = []
     for s in _as_list(card.get("source_datasets")):
         if not isinstance(s, str):
@@ -1437,6 +1463,7 @@ def _source_datasets(card: dict) -> list[str]:
 
 
 def _modality_of_task(task: str) -> str:
+    """task_categories 값 하나의 모달리티를 돌려준다 (MODALITY_BY_TASK). 맞는 것이 없으면 "other" 다."""
     task = task.strip().lower()
     for prefix, modality in MODALITY_BY_TASK:
         if task.startswith(prefix):
@@ -1445,7 +1472,7 @@ def _modality_of_task(task: str) -> str:
 
 
 def _hub_statistics(entries: list[tuple[str, str, dict]]) -> list[tuple[str, str]]:
-    """(config, split, /statistics 응답) → (종류, 값). 종류는 "<split>:<열>:<통계>", config 가 둘 이상이면 "<config>:" 를 앞에 더한다."""
+    """(config, split, /statistics 응답) 목록을 (종류, 값) 목록으로 바꾼다. 종류는 "<split>:<열>:<통계>", config 가 둘 이상이면 "<config>:" 를 앞에 더한다."""
     configs = {c for c, _, _ in entries}
     out: list[tuple[str, str]] = []
     for config, split, resp in entries:
@@ -1461,7 +1488,7 @@ def _hub_statistics(entries: list[tuple[str, str, dict]]) -> list[tuple[str, str
 
 
 def _column_statistics(column_type, cs: dict) -> list[tuple[str, str]]:
-    """datasets-server 열 하나 → 통계. 맨 앞은 nan_count(서버가 센 null 값 개수). 숫자 열은 min·max·mean·median·std,
+    """datasets-server 의 열 하나를 통계로 바꾼다. 맨 앞은 nan_count(서버가 센 null 값 개수). 숫자 열은 min·max·mean·median·std,
     글·목록·이미지·오디오 열은 길이·너비·길이(초)의 그 통계(종류 앞에 length·width·duration 을 붙인다), 라벨 열은 n_unique·mode·frequencies."""
     out: list[tuple[str, str]] = []
     nan_count = cs.get("nan_count")
@@ -1480,7 +1507,7 @@ def _column_statistics(column_type, cs: dict) -> list[tuple[str, str]]:
 # ── 사실 ↔ 내부 프로퍼티 ─────────────────────────────────────────────────────
 
 def _internal_properties(facts: dict) -> list[dict]:
-    """사실 dict → aibom-internal:dataset:* 프로퍼티. 키 모양은 정의서의 aibom:dataset:* 와 같다 (접두어만 다르다)."""
+    """데이터셋 사실을 aibom-internal:dataset:* 프로퍼티로 바꾼다. 키 모양은 정의서의 aibom:dataset:* 와 같다 (접두어만 다르다)."""
     props: list[dict] = []
     if facts.get("size") is not None:
         props.append({"name": INTERNAL_PREFIX + "size", "value": str(facts["size"])})
@@ -1502,14 +1529,14 @@ def _internal_properties(facts: dict) -> list[dict]:
 # ── 관계 ─────────────────────────────────────────────────────────────────────
 
 def _link_from_root(doc: dict, refs: list[str]) -> None:
-    """루트(metadata.component)가 새 데이터셋 컴포넌트에 의존한다. 루트가 없으면 아무것도 하지 않는다."""
+    """루트(metadata.component)가 새 데이터셋 컴포넌트에 의존하게 한다. 루트가 없으면 아무것도 하지 않는다."""
     root_ref = ((doc.get("metadata") or {}).get("component") or {}).get("bom-ref")
     if root_ref:
         _depend(doc, root_ref, refs, first=True)
 
 
 def _depend(doc: dict, ref: str, targets: list[str], first: bool = False) -> None:
-    """ref 가 targets 에 의존한다. 행이 없으면 만든다 (루트 행은 맨 앞에, 나머지는 맨 뒤에)."""
+    """ref 가 targets 에 의존하게 한다. 행이 없으면 만든다 (루트 행은 맨 앞에, 나머지는 맨 뒤에)."""
     deps: list[dict] = doc.setdefault("dependencies", [])
     row = next((d for d in deps if d.get("ref") == ref), None)
     if row is None:
@@ -1521,10 +1548,12 @@ def _depend(doc: dict, ref: str, targets: list[str], first: bool = False) -> Non
 # ── 잡다한 것 ────────────────────────────────────────────────────────────────
 
 def _extension(name: str) -> str:
+    """파일 이름의 확장자를 소문자로 돌려준다. 없으면 빈 글이다."""
     return name.rsplit(".", 1)[-1].lower() if "." in name else ""
 
 
 def _unique(values: Iterable[str]) -> list[str]:
+    """겹치는 값을 빼고 처음 나온 순서대로 돌려준다."""
     seen: list[str] = []
     for v in values:
         if v not in seen:
@@ -1533,12 +1562,14 @@ def _unique(values: Iterable[str]) -> list[str]:
 
 
 def _as_list(value) -> list:
+    """목록이면 그대로, None 이면 빈 목록, 그 밖의 값이면 하나짜리 목록으로 돌려준다."""
     if value is None:
         return []
     return value if isinstance(value, list) else [value]
 
 
 def _int(value) -> int | None:
+    """0 이상의 정수로 읽히면 그 값을, 아니면 None 을 돌려준다."""
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
     try:

@@ -1,31 +1,22 @@
-"""M-BOM 보강. cdxgen 이 담지 못한 모델 컴포넌트 값을 채운다. cdxgen 이 낸 문서에 대고, 병합 앞에서 두 함수가 차례로 돈다.
+"""모델 컴포넌트를 로컬 모델 파일과 Hub API 로 보강한다.
 
-    enrich_local_models 로컬 모델. 스캔 대상 안의 모델 파일에서 규제 필드 값을 읽는다
-    enrich_hub_models   허브 모델. 코드가 부르는 Hugging Face 모델을 Hub API 응답으로 보강하고 단계 줄을 찍는다
+    enrich_local_models   로컬 모델 보강 (스캔 대상 안의 모델 파일에서 읽은 규제 필드 값)
+    enrich_hub_models     허브 모델 보강 (Hub API 응답)
 
-M-BOM 보강에는 OWASP aibom-generator 로 하는 것도 있다. 그것은 engine/owasp_aibom_generator.py 가 맡고, service 가 이 두 함수 다음에 부른다.
-
-[로컬 모델] 스캔 대상 안의 모델 파일에서 규제 필드 값을 읽는다.
-
-컴포넌트를 만들지도, 규제 필드가 아닌 값을 더하지도 않는다. 읽는 값은 규제 필드 둘뿐이다.
+로컬 모델: 모델 컴포넌트의 evidence.occurrences 에 적힌 config.json 과 *.gguf 를 읽는다 (cdxgen 은 이 두 파일을 읽으면서 하이퍼파라미터만 버린다).
+읽는 값은 규제 필드 둘뿐이다.
     hyperparameters   config.json (HuggingFace 형식) · *.gguf 헤더
     parameterCount    *.safetensors 헤더 (샤드는 합산) · *.gguf 텐서 정보
-이름은 llama.cpp 의 이름으로 맞춘다 (block_count, embedding_length …). 같은 값을 계열마다 다른 키로 적는 것을
-막고, OWASP aibom-generator 가 허브에서 채우는 이름과도 같아야 한 모델에 두 이름이 들어가지 않는다.
-아키텍처·토크나이저·양자화처럼 같은 파일에 있어도 규제 필드가 아닌 값은 읽지 않는다.
+    이름              llama.cpp 의 이름 (block_count, embedding_length …). 계열마다 다른 키를 하나로 맞추고, OWASP aibom-generator 가
+                      허브에서 채우는 이름과도 같아 한 모델에 두 이름이 들어가지 않는다
+    *.safetensors     cdxgen 이 보지 않아 evidence 에 없다. config.json 과 같은 디렉터리에서 찾는다
+    읽지 않는 것      가중치 (헤더·메타데이터만 읽는다), pickle 을 담은 파일 (.bin, .pt, .pth, .ckpt, .pkl),
+                      규제 필드가 아닌 값 (아키텍처, 토크나이저, 양자화)
+    컴포넌트          만들지 않는다 (가중치 파일만 있고 config.json·README 가 없는 폴더는 그대로)
+    값을 두는 곳      aibom-internal:model:* 프로퍼티. form 이 고른 형태의 자리로 옮기며 지운다 (출력에는 남지 않는다)
 
-읽을 파일은 cdxgen 이 모델 컴포넌트에 남긴 evidence.occurrences 에서 온다 (config.json, *.gguf). cdxgen 은 이 두
-파일을 이미 읽으면서 하이퍼파라미터만 버린다. *.safetensors 는 cdxgen 이 보지 않으므로 config.json 과 같은
-디렉터리에서 찾는다. 컴포넌트가 없으면 만들지 않는다 (가중치 파일만 있고 config.json·README 가 없는 폴더는 그대로).
-
-가중치는 절대 읽지 않는다 (헤더·메타데이터만). pickle 을 담은 것(.bin, .pt, .pth, .ckpt, .pkl)은 열지 않는다.
-값은 aibom-internal:model:* 프로퍼티로 두고 form 이 고른 형태의 자리로 옮기며 지운다 (출력에는 남지 않는다).
-
-[허브 모델] 허브 모델(코드가 부르는 Hugging Face 모델)을 Hub API 응답으로 보강한다.
-
-허브 모델마다 GET /api/models/<id> 응답을 받아 비어 있는 필드만 채운다. 받은 응답은 문서와 같이
-돌려줘, 뒤의 D-BOM 이 모델 카드의 데이터셋을 읽을 때 다시 쓴다 (같은 응답을 두 번 받지 않는다). 로컬 모델 카드에서 cdxgen 이
-읽는 것과 같은 키·같은 규칙이다.
+허브 모델: 허브 모델(purl 이 pkg:huggingface/<ns>/<name> 이고 로컬 모델 파일에서 찾은 것이 아닌 모델. common/component.py 의 hub_model_id)마다
+GET /api/models/<id> 응답을 받아 비어 있는 필드만 채운다. cdxgen 이 로컬 모델 카드에서 읽는 것과 같은 키·같은 규칙이다.
     version                                     sha (조회 시점의 main 커밋. 허브 데이터셋과 같은 규칙)
     licenses                                    cardData.license (other 면 license_name · license_link)
     description                                 cardData.model_description, 없으면 cardData.description
@@ -38,11 +29,8 @@ M-BOM 보강에는 OWASP aibom-generator 로 하는 것도 있다. 그것은 eng
                              .inputs/outputs[].format   task 를 cdxgen 과 같은 표로 바꾼 것, 표에 없으면 widget 예시로
     modelCard.quantitativeAnalysis.performanceMetrics   model-index 결과의 metrics (cdxgen 과 같은 모양: type, value, slice)
     (facts) releaseTime                          lastModified. CycloneDX 에 자리가 없어 메모리 부가 기록(facts.py)으로만 두고 SPDX 변환기가 적는다
-규제 필드 원본 (aibom-internal:model:*, form 이 옮기고 지운다): parameterCount ← safetensors.total, 없으면 gguf.total;
-inputs maxSize ← gguf.context_length.
-
-허브 모델인지는 common/component.py 의 hub_model_id 가 정한다 (purl 이 pkg:huggingface/<ns>/<name> 이고 로컬 모델 파일에서 찾은 것이
-아닌 모델). Hub API 는 common/hub.py 로 묻는다.
+    aibom-internal:model:parameterCount         safetensors.total, 없으면 gguf.total (규제 필드 원본. form 이 옮기고 지운다)
+    aibom-internal:model:maxSize                gguf.context_length (규제 필드 원본. form 이 옮기고 지운다)
 """
 from __future__ import annotations
 
@@ -63,11 +51,11 @@ from .common.stage import stage
 
 # ── 로컬 모델: 스캔 대상 안의 모델 파일 ────────────────────────────────────────────────
 
-CONFIG_NAME = "config.json"
-GGUF_SUFFIX = ".gguf"
-SAFETENSORS_SUFFIX = ".safetensors"
+CONFIG_NAME = "config.json"            # HuggingFace 형식의 모델 설정 파일 이름
+GGUF_SUFFIX = ".gguf"                  # GGUF 모델 파일의 확장자
+SAFETENSORS_SUFFIX = ".safetensors"    # safetensors 가중치 파일의 확장자
 
-# config.json 키 → llama.cpp 이름. 후보 순서는 llama.cpp convert_hf_to_gguf.py 의 find_hparam 과 같다.
+# (llama.cpp 이름, config.json 키 후보). 후보 순서는 llama.cpp convert_hf_to_gguf.py 의 find_hparam 과 같다.
 # 앞의 후보부터 보되, 값이 정수인 첫 후보를 쓴다 (null 로 비워 둔 키를 건너뛴다).
 HPARAM_BY_CONFIG_KEY: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("block_count", ("n_layers", "num_hidden_layers", "n_layer", "num_layers")),
@@ -80,37 +68,37 @@ HPARAM_BY_CONFIG_KEY: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("rope_dimension_count", ("rotary_dim", "rope_dim")),
     ("vocab_size", ("vocab_size",)),
 )
-# GGUF 헤더 키 → 같은 이름. 키 앞에는 general.architecture 값이 붙는다 (llama.block_count 처럼).
+# (llama.cpp 이름, GGUF 헤더 키). 키 앞에는 general.architecture 값이 붙는다 (llama.block_count 처럼).
 HPARAM_BY_GGUF_KEY: tuple[tuple[str, str], ...] = (
     ("block_count", "block_count"), ("context_length", "context_length"), ("embedding_length", "embedding_length"),
     ("feed_forward_length", "feed_forward_length"), ("attention_head_count", "attention.head_count"),
     ("attention_head_count_kv", "attention.head_count_kv"), ("rope_dimension_count", "rope.dimension_count"),
     ("vocab_size", "vocab_size"),
 )
-HPARAM_ORDER: tuple[str, ...] = tuple(name for name, _ in HPARAM_BY_CONFIG_KEY)   # 출력 순서
+HPARAM_ORDER: tuple[str, ...] = tuple(name for name, _ in HPARAM_BY_CONFIG_KEY)   # 하이퍼파라미터의 출력 순서
 
-CONFIG_LIMIT = 16 * 1024 ** 2                   # 이보다 큰 config.json 은 읽지 않는다
-SAFETENSORS_HEADER_LIMIT = 100 * 1024 ** 2
-GGUF_MAGIC = b"GGUF"
-GGUF_VERSIONS = (1, 2, 3)
-GGUF_HEADER_LIMIT = 64 * 1024 ** 2              # 메타데이터 + 텐서 정보를 이보다 많이 읽지 않는다
-GGUF_MAX_KV = 100_000
-GGUF_MAX_TENSORS = 1_000_000
-GGUF_MAX_STRING = 16 * 1024 ** 2
-GGUF_MAX_DIMS = 8
+CONFIG_LIMIT = 16 * 1024 ** 2                   # 읽는 config.json 의 최대 크기 (바이트)
+SAFETENSORS_HEADER_LIMIT = 100 * 1024 ** 2      # 읽는 safetensors 헤더의 최대 길이 (바이트)
+GGUF_MAGIC = b"GGUF"                            # GGUF 파일의 첫 4 바이트
+GGUF_VERSIONS = (1, 2, 3)                       # 읽는 GGUF 판
+GGUF_HEADER_LIMIT = 64 * 1024 ** 2              # 읽는 GGUF 헤더(메타데이터 + 텐서 정보)의 최대 길이 (바이트)
+GGUF_MAX_KV = 100_000                           # GGUF 메타데이터 항목의 최대 수
+GGUF_MAX_TENSORS = 1_000_000                    # GGUF 텐서의 최대 수
+GGUF_MAX_STRING = 16 * 1024 ** 2                # GGUF 문자열의 최대 길이 (바이트)
+GGUF_MAX_DIMS = 8                               # GGUF 텐서의 최대 차원 수
 # GGUF 값 종류 → struct 형식. 8=문자열, 9=배열은 따로 읽는다.
 GGUF_FIXED: dict[int, str] = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?",
                               10: "<Q", 11: "<q", 12: "<d"}
-GGUF_STRING, GGUF_ARRAY = 8, 9
+GGUF_STRING, GGUF_ARRAY = 8, 9                  # GGUF 값 종류 가운데 문자열과 배열
 
-_READ_ERRORS = (OSError, ValueError, UnicodeDecodeError, struct.error, RecursionError)
+_READ_ERRORS = (OSError, ValueError, UnicodeDecodeError, struct.error, RecursionError)   # 모델 파일을 읽지 못했을 때의 예외
 
 
 # ── 진입점 ──────────────────────────────────────────────────────────────────
 
 def enrich_local_models(doc: dict, scan_dir: str | None) -> dict:
-    """모델 컴포넌트마다 대상 안의 모델 파일을 읽어 사실을 붙인다. 읽을 것이 없으면 문서는 바이트 단위로 그대로다.
-    scan_dir 는 모델 파일을 읽을 디렉터리이고, None 이면(이미지를 풀지 못했으면) 읽을 것이 없다."""
+    """모델 컴포넌트마다 모델 파일에서 읽은 규제 필드 값을 붙인 문서를 돌려준다. 읽을 것이 없으면 문서는 그대로다.
+        scan_dir   모델 파일을 읽을 디렉터리 (None 이면 읽을 것이 없다)"""
     if scan_dir is None or not Path(scan_dir).is_dir():
         return doc
     root = Path(scan_dir)
@@ -125,12 +113,14 @@ def enrich_local_models(doc: dict, scan_dir: str | None) -> dict:
 
 
 def _walk(components: Iterable[dict]):
+    """컴포넌트와 그 아래에 든 컴포넌트를 차례로 낸다."""
     for c in components:
         yield c
         yield from _walk(c.get("components") or [])
 
 
 def _apply(comp: dict, root: Path, root_resolved: Path) -> None:
+    """모델 컴포넌트 하나의 모델 파일을 읽어 하이퍼파라미터와 파라미터 수를 aibom-internal:model:* 프로퍼티로 붙인다."""
     label = comp.get("bom-ref") or comp.get("name") or "?"
     hparams: dict[str, str] = {}
     parameter_count: int | None = None
@@ -158,6 +148,7 @@ def _apply(comp: dict, root: Path, root_resolved: Path) -> None:
 
 
 def _read(parse, path: Path, rel: str):
+    """parse 로 파일을 읽은 결과를 돌려준다. 읽지 못하면 -v 줄을 찍고 None 을 돌려준다."""
     try:
         return parse(path)
     except _READ_ERRORS as e:
@@ -166,7 +157,7 @@ def _read(parse, path: Path, rel: str):
 
 
 def _take(hparams: dict[str, str], found: dict[str, str], rel: str, label: str) -> None:
-    """먼저 읽은 파일의 값이 이긴다. 값이 다르면 알리고 버린다 (한 이름이 두 번 나오지 않는다)."""
+    """found 의 값을 hparams 에 더한다. 이미 있는 이름은 먼저 읽은 값을 두고, 값이 다르면 -v 줄을 찍는다."""
     for name, value in found.items():
         if name not in hparams:
             hparams[name] = value
@@ -177,7 +168,7 @@ def _take(hparams: dict[str, str], found: dict[str, str], rel: str, label: str) 
 # ── 읽을 파일 찾기 ───────────────────────────────────────────────────────────
 
 def _model_files(comp: dict, root: Path, root_resolved: Path) -> list[Path]:
-    """cdxgen 이 남긴 evidence.occurrences 중 config.json 과 *.gguf. 대상 밖을 가리키면 버린다. 경로 정렬 순."""
+    """컴포넌트의 evidence.occurrences 에 적힌 config.json 과 *.gguf 의 경로를 정렬해 돌려준다. 대상 밖을 가리키는 것은 뺀다."""
     found: set[Path] = set()
     for occurrence in ((comp.get("evidence") or {}).get("occurrences") or []):
         location = occurrence.get("location") if isinstance(occurrence, dict) else None
@@ -195,7 +186,7 @@ def _model_files(comp: dict, root: Path, root_resolved: Path) -> list[Path]:
 # ── config.json ─────────────────────────────────────────────────────────────
 
 def _parse_config(path: Path) -> dict[str, str]:
-    """HuggingFace config.json → llama.cpp 이름의 하이퍼파라미터. 정수 값만 가져온다."""
+    """config.json 의 하이퍼파라미터를 llama.cpp 이름으로 돌려준다. 정수 값만 가져온다."""
     if path.stat().st_size > CONFIG_LIMIT:
         raise ValueError("config.json 이 너무 크다")
     with path.open(encoding="utf-8", errors="replace") as fh:
@@ -217,7 +208,7 @@ def _parse_config(path: Path) -> dict[str, str]:
 # ── safetensors ─────────────────────────────────────────────────────────────
 
 def _safetensors_total(directory: Path, root_resolved: Path) -> int | None:
-    """디렉터리의 *.safetensors 파라미터 수 합. 인덱스가 있으면 거기 적힌 샤드만 센다. 하나라도 못 읽으면 None."""
+    """디렉터리의 *.safetensors 파라미터 수의 합을 돌려준다. 인덱스가 있으면 거기 적힌 샤드만 센다. 하나라도 읽지 못하면 None 이다."""
     try:
         files = sorted((p for p in directory.glob(f"*{SAFETENSORS_SUFFIX}")
                         if p.is_file() and is_inside(p, root_resolved)), key=str)
@@ -235,7 +226,7 @@ def _safetensors_total(directory: Path, root_resolved: Path) -> int | None:
 
 
 def _shards(directory: Path, files: list[Path]) -> list[Path]:
-    """model.safetensors.index.json 의 weight_map 에 적힌 파일만. 인덱스가 없거나 못 읽으면 전부."""
+    """*.safetensors.index.json 의 weight_map 에 적힌 파일만 돌려준다. 인덱스가 없거나 읽지 못하면 전부다."""
     for index in sorted(directory.glob(f"*{SAFETENSORS_SUFFIX}.index.json")):
         try:
             with index.open(encoding="utf-8") as fh:
@@ -251,7 +242,7 @@ def _shards(directory: Path, files: list[Path]) -> list[Path]:
 
 
 def _safetensors_parameters(path: Path) -> int:
-    """safetensors 헤더(앞 8바이트 길이 + JSON)의 텐서 shape 곱의 합. 가중치는 읽지 않는다."""
+    """safetensors 헤더(앞 8 바이트의 길이 + JSON)에 적힌 텐서 shape 의 곱을 모두 더해 돌려준다."""
     with path.open("rb") as fh:
         head = fh.read(8)
         if len(head) < 8:
@@ -282,7 +273,7 @@ def _safetensors_parameters(path: Path) -> int:
 # ── gguf ────────────────────────────────────────────────────────────────────
 
 def _parse_gguf(path: Path) -> tuple[dict[str, str], int | None]:
-    """GGUF 헤더 → (하이퍼파라미터, 파라미터 수). 메타데이터 KV 표와 텐서 정보만 읽고 텐서 데이터는 읽지 않는다."""
+    """GGUF 헤더의 메타데이터와 텐서 정보에서 읽은 (하이퍼파라미터, 파라미터 수)를 돌려준다."""
     with path.open("rb") as fh:
         head = fh.read(8)
         if len(head) < 8 or head[:4] != GGUF_MAGIC:
@@ -330,18 +321,20 @@ def _parse_gguf(path: Path) -> tuple[dict[str, str], int | None]:
 
 
 class _ArrayLength(int):
-    """배열 값 자리에 개수만 담아 돌려준다."""
+    """GGUF 배열 값의 원소 수. 배열의 내용은 담지 않는다."""
 
 
 class _Gguf:
-    """GGUF 헤더 판독기. 읽은 바이트를 세어 상한을 넘으면 멈춘다. 길이 필드는 판 1 이 32비트, 2·3 이 64비트다."""
+    """GGUF 헤더를 읽는다. 읽은 바이트를 세어 GGUF_HEADER_LIMIT 을 넘으면 ValueError 다. 길이 필드는 판 1 이 32 비트, 2·3 이 64 비트다."""
 
     def __init__(self, fh, version: int) -> None:
+        """fh 는 헤더 8 바이트를 읽은 다음의 파일, version 은 GGUF 판이다."""
         self.fh = fh
         self.read = 0
         self.length_format = "<I" if version == 1 else "<Q"
 
     def take(self, n: int) -> bytes:
+        """n 바이트를 읽어 돌려준다. 상한을 넘거나 파일이 모자라면 ValueError 다."""
         if n < 0 or self.read + n > GGUF_HEADER_LIMIT:
             raise ValueError("gguf 헤더가 너무 길다")
         data = self.fh.read(n)
@@ -351,18 +344,22 @@ class _Gguf:
         return data
 
     def number(self, fmt: str):
+        """struct 형식 fmt 의 값 하나를 읽어 돌려준다."""
         return struct.unpack(fmt, self.take(struct.calcsize(fmt)))[0]
 
     def count(self) -> int:
+        """길이 필드 하나를 읽어 돌려준다."""
         return self.number(self.length_format)
 
     def string(self) -> str:
+        """문자열(길이 + UTF-8 바이트) 하나를 읽어 돌려준다."""
         n = self.count()
         if n > GGUF_MAX_STRING:
             raise ValueError("gguf 문자열이 너무 길다")
         return self.take(n).decode("utf-8", "replace")
 
     def value(self, kind: int):
+        """값 종류가 kind 인 값 하나를 읽어 돌려준다. 배열은 건너뛰고 원소 수(_ArrayLength)만 돌려준다."""
         fmt = GGUF_FIXED.get(kind)
         if fmt is not None:
             return self.number(fmt)
@@ -383,7 +380,7 @@ class _Gguf:
 # ── 내부 프로퍼티 ────────────────────────────────────────────────────────────
 
 def _internal_properties(hparams: dict[str, str], parameter_count: int | None) -> list[dict]:
-    """사실 → aibom-internal:model:* 프로퍼티. 키 모양은 정의서의 aibom:model:* 와 같다 (접두어만 다르다)."""
+    """하이퍼파라미터와 파라미터 수를 aibom-internal:model:* 프로퍼티로 돌려준다. 키 모양은 정의서의 aibom:model:* 와 같다 (접두어만 다르다)."""
     props: list[dict] = []
     for i, name in enumerate(n for n in HPARAM_ORDER if n in hparams):
         props += [{"name": f"{INTERNAL_MODEL_PREFIX}hyperparameters:{i}:name", "value": name},
@@ -394,12 +391,13 @@ def _internal_properties(hparams: dict[str, str], parameter_count: int | None) -
 
 
 def _is_int(value) -> bool:
+    """정수인가 (bool 은 아니다)."""
     return isinstance(value, int) and not isinstance(value, bool)
 
 
 # ── 허브 모델: Hub API ─────────────────────────────────────────────────────────
 
-# cdxgen lib/parsers/huggingfaceManifest.js 의 HUGGING_FACE_TASK_IO_FORMATS
+# task → (입력 형식, 출력 형식). cdxgen lib/parsers/huggingfaceManifest.js 의 HUGGING_FACE_TASK_IO_FORMATS 와 같다
 TASK_IO_FORMATS = {
     "automatic-speech-recognition": ("audio", "text"), "conversational": ("text", "text"),
     "feature-extraction": ("text", "vector"), "fill-mask": ("text", "text"), "image-classification": ("image", "text"),
@@ -414,15 +412,12 @@ HUB_STAGE = "Enriching M-BOM (Hub API)"                    # 단계 줄에 적�
 
 
 def enrich_hub_models(doc: dict, model_infos: dict | None = None, facts: Facts | None = None) -> tuple[dict, dict, bool | None]:
-    """Hub API 보강 단계. 허브 모델을 Hub API 응답으로 채우고 단계 줄을 찍는다
-    ("3 hub models" · "2 of 3 hub models (1 without hub info)" · "skipped: huggingface.co unreachable").
-    허브에는 common/hub.py 로 묻는다. 쓰는 함수:
-        hub.hf_reachable()            huggingface.co 에 닿는가
-        hub.fetch_model_info(id)      GET /api/models/<id> 응답 (실패면 None)
-    model_infos 는 허브 모델 id → Hub API 응답 (실패면 None). 주지 않으면 허브에 닿는지 보고 허브 모델마다 받는다.
-    facts 를 주면 응답의 lastModified 를 그 모델의 releaseTime 으로 적는다.
-    (문서, 쓴 응답, 허브에 닿는지 본 결과) 를 돌려준다. 쓴 응답은 허브 모델 id → Hub API 응답이고 쓰지 못했으면 비어 있다.
-    닿는지 본 결과는 보지 않았으면 None 이다. 둘은 D-BOM 단계가 다시 쓴다 (같은 응답을 다시 받지 않는다)."""
+    """허브 모델을 Hub API 응답으로 채우고 단계 줄을 찍은 뒤 (문서, 쓴 응답, 허브에 닿는지 본 결과)를 돌려준다.
+        단계 줄                    "3 hub models" · "2 of 3 hub models (1 without hub info)" · "skipped: huggingface.co unreachable"
+        model_infos                허브 모델 id → Hub API 응답 (실패면 None). 주지 않으면 허브에 닿는지 보고(hub.hf_reachable) 모델마다 받는다(hub.fetch_model_info)
+        facts                      주면 응답의 lastModified 를 그 모델의 releaseTime 으로 적는다
+        쓴 응답                    허브 모델 id → Hub API 응답 (쓰지 못했으면 빈 dict)
+        허브에 닿는지 본 결과      True, False (보지 않았으면 None)"""
     targets = {hf: c for c in doc.get("components", []) if (hf := hub_model_id(c))}
     if not targets:
         detail("[enrich] no hub model components, nothing to enrich")
@@ -463,7 +458,7 @@ def enrich_hub_models(doc: dict, model_infos: dict | None = None, facts: Facts |
 # ── Hub API 응답 → 필드 ────────────────────────────────────────────────────────
 
 def _apply_model_info(comp: dict, hf_id: str, info: dict) -> None:
-    """머리 설명 [허브 모델] 의 표대로 비어 있는 필드만 채운다."""
+    """Hub API 응답으로 컴포넌트의 비어 있는 필드만 채운다 (머리 설명의 허브 모델 표)."""
     cid = info.get("id") if isinstance(info.get("id"), str) and HF_ID.match(info["id"].strip("/")) else hf_id
     hf_id = cid.strip("/")
     card = info.get("cardData") if isinstance(info.get("cardData"), dict) else {}
@@ -490,6 +485,7 @@ def _apply_model_info(comp: dict, hf_id: str, info: dict) -> None:
 
 
 def _pedigree(comp: dict, card: dict) -> None:
+    """pedigree.ancestors 가 비어 있으면 cardData.base_model 로 채우고, base_model_relation 을 notes 앞에 적는다."""
     pedigree = comp.get("pedigree") or {}
     if pedigree.get("ancestors"):
         return
@@ -511,6 +507,7 @@ def _pedigree(comp: dict, card: dict) -> None:
 
 
 def _model_card(comp: dict, info: dict, card: dict) -> None:
+    """modelCard 의 modelParameters(task, 아키텍처, 입출력 형식)와 performanceMetrics 가운데 비어 있는 것을 채운다."""
     config = info.get("config") if isinstance(info.get("config"), dict) else {}
     gguf = info.get("gguf") if isinstance(info.get("gguf"), dict) else {}
     task = next((t for t in (info.get("pipeline_tag"), card.get("pipeline_tag"), _model_index_task(card)) if isinstance(t, str) and t), None)
@@ -534,6 +531,7 @@ def _model_card(comp: dict, info: dict, card: dict) -> None:
 
 
 def _model_index_task(card: dict) -> str | None:
+    """model-index 의 결과에 적힌 첫 task 를 돌려준다. 없으면 None 이다."""
     for entry in _as_list(card.get("model-index")):
         for result in _as_list(entry.get("results")) if isinstance(entry, dict) else []:
             task = (result.get("task") or {}).get("type") if isinstance(result, dict) and isinstance(result.get("task"), dict) else None
@@ -543,7 +541,10 @@ def _model_index_task(card: dict) -> str | None:
 
 
 def _widget_io(widgets) -> tuple[str, str] | None:
-    """cdxgen inferModelIoParameters 의 widget 규칙: 글(text·messages·sentences) → text/text, 그림(src) → image/(text|image), 표 → structured-data/text."""
+    """widget 예시에서 짐작한 (입력 형식, 출력 형식)을 돌려준다. 없으면 None 이다. cdxgen inferModelIoParameters 와 같은 규칙이다.
+        글 (text, messages, sentences)   ("text", "text")
+        그림 (src)                       ("image", "text") 또는 ("image", "image")
+        표 (table, structured_data)      ("structured-data", "text")"""
     for widget in _as_list(widgets):
         if not isinstance(widget, dict):
             continue
@@ -557,7 +558,8 @@ def _widget_io(widgets) -> tuple[str, str] | None:
 
 
 def _performance_metrics(model_index) -> list[dict]:
-    """cdxgen createPerformanceMetrics 와 같은 규칙: metric 마다 {type, value(문자열), slice "데이터셋 이름 / split"}. 값이 없으면 뺀다."""
+    """model-index 의 metric 마다 {type, value(문자열), slice "데이터셋 이름 / split"} 을 돌려준다. 값이 없는 metric 은 뺀다.
+    cdxgen createPerformanceMetrics 와 같은 규칙이다."""
     out = []
     for entry in _as_list(model_index):
         for result in _as_list(entry.get("results")) if isinstance(entry, dict) else []:
@@ -576,6 +578,7 @@ def _performance_metrics(model_index) -> list[dict]:
 
 
 def _regulation_facts(comp: dict, info: dict) -> None:
+    """응답의 파라미터 수와 컨텍스트 길이를 aibom-internal:model:* 프로퍼티(parameterCount, maxSize)로 붙인다."""
     safetensors = info.get("safetensors") if isinstance(info.get("safetensors"), dict) else {}
     gguf = info.get("gguf") if isinstance(info.get("gguf"), dict) else {}
     props = []
@@ -592,6 +595,7 @@ def _regulation_facts(comp: dict, info: dict) -> None:
 
 
 def _as_list(value) -> list:
+    """값을 리스트로 돌려준다 (None 은 빈 리스트, 리스트가 아닌 값은 하나짜리 리스트)."""
     if value is None:
         return []
     return value if isinstance(value, list) else [value]

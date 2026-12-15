@@ -1,11 +1,14 @@
-"""cdxgen — 모델·데이터셋 생산자.
+"""cdxgen 으로 M-BOM 을 생성한다.
 
--t ai 로 소프트웨어 분기를 끄고 AI 인벤토리만 훑는다.
-    cdxgen <target 절대경로> -t ai --spec-version 1.7 --no-install-deps -o <out>
+    generate_mbom   M-BOM 생성
+    empty_bom       cdxgen 문서가 없을 때 쓰는 빈 문서
 
-대상은 절대경로로 넘긴다. cdxgen 은 owner/name 모양의 상대 경로(acme/project)를 로컬 폴더가 아니라 허브 id 로 읽어 원격 조회한다.
---include-formulation 은 쓰지 않는다. 모델·데이터셋 컴포넌트에는 영향이 없고, cdxgen 실행 환경
-(git 트리 전체, CONDA_PREFIX 같은 환경변수)을 formulation[] 에 실어 스캔 머신 정보가 새기 때문이다.
+cdxgen 은 이렇게 돌린다.
+    cdxgen <디렉터리의 절대경로> -t ai --spec-version 1.7 --no-install-deps -o <out>
+    -t ai                         소프트웨어 분기를 끄고 AI 인벤토리만 훑는다
+    디렉터리                       이미지를 넘기면 cdxgen 은 컨테이너 모드로 바뀌어 프로젝트 타입을 oci 로 강제하고 AI 수집을 건너뛴다
+    절대경로                       owner/name 모양의 상대 경로(acme/project)는 cdxgen 이 로컬 폴더가 아니라 허브 id 로 읽어 원격 조회한다
+    --include-formulation 은 안 씀  cdxgen 실행 환경(git 트리 전체, CONDA_PREFIX 같은 환경변수)이 formulation[] 에 실려 스캔 머신 정보가 BOM 에 들어간다
 
 출력은 다음만 고친다 (cdxgen 값의 정리라 출처는 cdxgen 그대로다).
     purl            공백이 든 이름(GGUF general.name)의 % 를 두 번 인코딩한 것(%2520)을 한 번으로
@@ -27,16 +30,16 @@ from .common.component import CDX_SPEC_VERSION, MODEL_TYPE, groups
 from .common.licenses import license_entry
 from .common.stage import stage, stage_failed
 
-MODELFILE_FORMAT = "modelfile"
-MODELFILE_LIMIT = 1024 ** 2                       # 이보다 큰 Modelfile 은 읽지 않는다
-_DOUBLE_ENCODED = re.compile(r"%25(?=[0-9A-Fa-f]{2})")
-_DIRECTIVE = re.compile(r"^(FROM|LICENSE)\s+(.*)$", re.IGNORECASE)
+MODELFILE_FORMAT = "modelfile"                    # Modelfile 로 만든 모델의 cdx:ai:artifactFormat 값
+MODELFILE_LIMIT = 1024 ** 2                       # 읽을 Modelfile 의 최대 크기 (바이트). 이보다 크면 읽지 않는다
+_DOUBLE_ENCODED = re.compile(r"%25(?=[0-9A-Fa-f]{2})")                 # 두 번 인코딩한 % (%2520 의 %25)
+_DIRECTIVE = re.compile(r"^(FROM|LICENSE)\s+(.*)$", re.IGNORECASE)     # Modelfile 의 FROM 줄과 LICENSE 줄
 
 
 def generate_mbom(scan_dir: str | None, workdir: Path, failed: list[str]) -> dict | None:
-    """M-BOM 단계. cdxgen 으로 문서를 만들고 단계 줄을 찍는다. scan_dir 는 cdxgen 이 볼 디렉터리이고, None 이면(이미지를 풀지 못했으면)
-    건너뛰었다고 찍고 None 을 돌려준다. cdxgen 이 실패하면 실패한 단계 줄을 찍고, failed 에 "cdxgen" 을 적고, None 을 돌려준다.
-    cdxgen 이 만든 데이터셋은 이름뿐인 참조라 단계 줄에서 세지 않는다 (D-BOM 이 채워서 거기서 센다)."""
+    """cdxgen 으로 M-BOM 을 생성하고 단계 줄을 찍는다. 단계 줄의 수에 데이터셋은 넣지 않는다 (cdxgen 이 만든 데이터셋은 이름뿐인 참조다).
+        scan_dir 가 None   건너뛰었다고 찍고 None 을 돌려준다 (이미지를 풀지 못했다)
+        cdxgen 이 실패     실패한 단계 줄을 찍고, failed 에 "cdxgen" 을 적고, None 을 돌려준다"""
     if scan_dir is None:
         stage("Generating M-BOM (cdxgen)", "skipped: image not unpacked")
         return None
@@ -70,7 +73,7 @@ def _run_cdxgen(target: str, workdir: Path, install_deps: bool = False) -> dict:
 
 
 def empty_bom() -> dict:
-    """cdxgen 이 문서를 내지 못했을 때 그 자리에 두는 빈 문서. 뒤 단계가 찾은 서비스와 데이터셋을 여기에 더한다."""
+    """cdxgen 문서가 없을 때 쓰는 빈 문서."""
     return {"components": []}
 
 
@@ -84,6 +87,7 @@ def _tidy(doc: dict, root: Path) -> dict:
 
 
 def _walk(components):
+    """컴포넌트들과 그 안에 든 컴포넌트들을 차례로 낸다."""
     for c in components:
         yield c
         yield from _walk(c.get("components") or [])
@@ -110,8 +114,8 @@ def _fix_purl(comp: dict) -> None:
 
 
 def _drop_pedigree_refs(comp: dict) -> None:
-    """pedigree 안의 모델(베이스 모델 등)에서 bom-ref 를 뺀다. cdxgen 은 그 purl 을 bom-ref 로 적어, 같은 모델이 스캔 대상에도 있으면
-    (로컬 어댑터의 베이스 모델 폴더) 최상위 컴포넌트와 bom-ref 가 겹친다 (CycloneDX 는 bom-ref 가 문서 안에서 하나여야 한다)."""
+    """pedigree 안의 모델(베이스 모델 등)에서 bom-ref 를 뺀다. 같은 모델이 최상위 컴포넌트로도 있으면 bom-ref 가 겹치기 때문이다
+    (CycloneDX 는 bom-ref 가 문서 안에서 하나여야 한다)."""
     for key in ("ancestors", "descendants", "variants"):
         for entry in (comp.get("pedigree") or {}).get(key) or []:
             if isinstance(entry, dict):
@@ -121,6 +125,8 @@ def _drop_pedigree_refs(comp: dict) -> None:
 # ── Modelfile 모델 ─────────────────────────────────────────────────────────────
 
 def _modelfile_models(doc: dict, root: Path) -> None:
+    """Modelfile 로 만든 모델을 고친다 (머리 설명의 표). Modelfile 을 읽어 따옴표뿐인 라이선스 이름을 고치고,
+    FROM 이 로컬 경로면 그 GGUF 의 모델에 합치거나 pkg:generic/<파일 이름> 으로 바꾼다."""
     for model in [c for c in doc.get("components") or [] if c.get("type") == MODEL_TYPE and _prop(c, "cdx:ai:artifactFormat") == MODELFILE_FORMAT]:
         location = next((o.get("location") for o in (model.get("evidence") or {}).get("occurrences") or []
                          if isinstance(o, dict) and isinstance(o.get("location"), str)), None)
@@ -175,6 +181,7 @@ def _parse_modelfile(text: str) -> tuple[str | None, str | None]:
 
 
 def _fix_quote_license(model: dict, license_line: str | None) -> None:
+    """이름이 따옴표뿐인 라이선스 항목을 license_line (LICENSE 본문의 첫 줄) 으로 바꾼다. license_line 이 None 이면 그 항목을 뺀다."""
     licenses = []
     for entry in model.get("licenses") or []:
         name = ((entry or {}).get("license") or {}).get("name")
@@ -235,10 +242,12 @@ def _absorb(doc: dict, target: dict, model: dict) -> None:
 
 
 def _prop(comp: dict, name: str) -> str | None:
+    """컴포넌트의 프로퍼티 값. 그 이름의 프로퍼티가 없으면 None 이다."""
     return next((p.get("value") for p in comp.get("properties") or [] if isinstance(p, dict) and p.get("name") == name), None)
 
 
 def _repoint(doc: dict, old: str | None, new: str | None) -> None:
+    """dependencies 에 적힌 bom-ref old 를 new 로 바꾼다. 그래서 ref 가 같아진 행은 하나로 합친다."""
     if not old or not new or old == new:
         return
     rows: dict[str, dict] = {}

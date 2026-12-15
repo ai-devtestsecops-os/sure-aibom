@@ -1,7 +1,7 @@
-"""JSON 파일 읽기와 쓰기. service 가 BOM 파일을 읽고 쓸 때 쓴다.
+"""JSON 파일 읽기와 쓰기.
 
-    read_json    파일을 읽어 읽은 값을 돌려준다. 읽지 못하면 StopError
-    write_json   값을 파일에 쓴다. 쓰지 못하면 StopError. 경로를 주지 않으면 표준출력에 쓴다
+    read_json    JSON 파일 읽기
+    write_json   값을 JSON 으로 파일이나 표준출력에 쓰기
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from .exceptions import StopError
 
 
 def read_json(path: str) -> object:
-    """JSON 파일을 읽어 읽은 값을 돌려준다. 파일을 열지 못하거나 UTF-8 이 아니거나 JSON 이 아니면 StopError 다."""
+    """JSON 파일을 읽어 그 값을 돌려준다. 파일을 열지 못하거나 UTF-8 이 아니거나 JSON 이 아니면 StopError 다."""
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
@@ -23,9 +23,9 @@ def read_json(path: str) -> object:
 
 
 def write_json(value: object, path: str | None) -> None:
-    """값을 들여쓴 JSON 으로 쓴다. path 를 주면 그 파일에 쓰고 (없는 폴더는 만든다), 주지 않으면 표준출력에 쓴다.
-    파일에 쓰지 못하면 (권한이 없거나 그 이름의 폴더가 있으면) StopError 다.
-    표준출력을 받는 쪽이 먼저 닫혔으면 (`… | head`) 남은 것을 버리고 끝낸다."""
+    """값을 들여쓴 JSON 으로 쓴다.
+        path 가 있음   그 파일에 쓴다 (없는 폴더는 만든다). 쓰지 못하면 StopError 다 (권한이 없거나 그 이름의 폴더가 있다)
+        path 가 없음   표준출력에 쓴다. 받는 쪽이 먼저 닫혔으면 (`… | head`) 남은 것을 버리고 끝낸다"""
     text = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
     if not path:
         try:

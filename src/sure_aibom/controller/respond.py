@@ -9,7 +9,7 @@ EXIT_CODE = {OK: 0, INVALID: EXIT_INVALID, ERROR: EXIT_TOOL}   # Result.status �
 
 
 def respond(result: Result) -> int:
-    """결과 줄과 오류 줄을 찍고, 종료 코드를 돌려준다. 결과 줄이 먼저다 (모자란 BOM 은 Wrote 줄 뒤에 그 이유가 온다)."""
+    """Result 의 message 를 결과 줄로, errors 를 오류 줄로 찍고, status 를 종료 코드로 바꿔 돌려준다."""
     if result.message:
         log(f"[sure-aibom] {result.message}")
     for error in result.errors:

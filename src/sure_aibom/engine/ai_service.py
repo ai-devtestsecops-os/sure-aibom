@@ -1,24 +1,30 @@
-"""코드가 부르는 AI 서비스(services[])를 정한다. cdxgen 이 낸 문서에 대고, 로컬 모델 읽기 앞에서 돈다 (병합 앞).
+"""AI 서비스(services[])를 코드의 SDK import 에 맞춰 고친다.
 
-cdxgen 은 서비스를 네 가지에서 만든다 (aiCollector.js): 제공사 SDK import, 모델 이름에서 짐작한 제공사(gpt → openai,
-llama → meta …), 코드가 부르는 허브 모델의 조직(<조직>-service), Modelfile(ollama-service). 서비스는 코드가 네트워크로 부르는
-API 라서 근거는 SDK import 하나로 본다. 나머지는 짐작이라 틀린다: vLLM 으로 로컬에서 돌리는 Mistral 모델에도 Mistral API 가
-생기고, from_pretrained 로 내려받아 돌리는 모델에도 그 조직의 서비스가 생긴다.
+    discover_services   AI 서비스 수정 (SDK import 가 있는 제공사의 서비스만 남김)
 
-import 는 sure-aibom 이 직접 읽는다. cdxgen 은 파이썬의 `import X` 줄을 다음 줄까지 이어 읽어 이름을 놓치고(`from X import` 는
-읽는다), `from X.sub import` 처럼 하위 모듈에서 가져오면 알아보지 못하며, 로컬에서 도는 JS 의 @huggingface/transformers 에도
-Hugging Face Inference API 를 붙인다. 읽는 곳은 대상 디렉터리의 파이썬(.py, .pyw)·노트북(.ipynb) import 문(문법 트리)과
-JS·TS(.js, .jsx, .cjs, .mjs, .ts, .tsx, .mts, .cts, .vue, .svelte)의 import·export·require 다. 데이터셋 찾기와 같은 폴더
-(SKIP_DIRS, 숨은 폴더)는 건너뛴다.
+cdxgen 은 서비스를 네 가지에서 만든다 (aiCollector.js). 서비스는 코드가 네트워크로 부르는 API 라서 근거는 SDK import 하나로 본다.
+    제공사 SDK import                 근거로 본다
+    모델 이름에서 짐작한 제공사       짐작이라 틀린다 (gpt → openai, llama → meta …). vLLM 으로 로컬에서 돌리는 Mistral 모델에도 Mistral API 가 생긴다
+    허브 모델의 조직 (<조직>-service)   짐작이라 틀린다. from_pretrained 로 내려받아 돌리는 모델에도 그 조직의 서비스가 생긴다
+    Modelfile (ollama-service)        근거로 보지 않는다
 
-SDK 는 아래 SDKS 다. 제공사와 서비스 이름은 cdxgen 과 같고, 파이썬은 각 SDK 의 실제 모듈 이름으로 맞췄다. LangChain 의
-제공사 패키지(langchain_openai, @langchain/openai …)도 그 제공사의 API 를 부르므로 SDK 로 친다.
-
+서비스와 관계는 이렇게 고친다:
     남김    제공사(group)의 SDK 를 대상 어디선가 import 하는 cdxgen 서비스. version "observed" 는 고정값이라 뺀다
     만듦    SDK 를 import 하는데 그 제공사의 cdxgen 서비스가 없을 때 (모델 이름 없이 부르면 cdxgen 은 서비스를 만들지 않는다)
     뺌      나머지 서비스와 그 서비스가 든 관계
     관계    남긴 서비스가 허브 모델(common/component.py 의 hub_model_id)에 의존하는 관계는 뺀다. cdxgen 은 한 파일의 모델을 모두 그 파일의
             제공사 서비스에 붙이는데, 허브 모델은 내려받아 로컬에서 돌리므로 그 API 가 서비스하는 모델이 아니다
+
+import 는 cdxgen 의 것을 쓰지 않고 대상 디렉터리에서 직접 읽는다:
+    파이썬 (.py, .pyw), 노트북 (.ipynb)   import 문 (문법 트리)
+    JS·TS (JS_SUFFIXES)                   import · export · require
+    건너뛰는 폴더                         SKIP_DIRS, 숨은 폴더 (데이터셋 찾기와 같다)
+    cdxgen 의 것을 쓰지 않는 이유         파이썬의 `import X` 줄을 다음 줄까지 이어 읽어 이름을 놓치고 (`from X import` 는 읽는다), `from X.sub import`
+                                          처럼 하위 모듈에서 가져오면 알아보지 못하며, 로컬에서 도는 JS 의 @huggingface/transformers 에도
+                                          Hugging Face Inference API 를 붙인다
+
+SDK 는 아래 SDKS 다. 제공사와 서비스 이름은 cdxgen 과 같고, 파이썬은 각 SDK 의 실제 모듈 이름이다. LangChain 의 제공사 패키지
+(langchain_openai, @langchain/openai …)도 그 제공사의 API 를 부르므로 SDK 로 친다.
 """
 from __future__ import annotations
 
@@ -50,13 +56,13 @@ SDKS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("perplexity", "Perplexity API", ("perplexity", "perplexityai"), ()),
     ("ollama", "ollama-service", ("ollama", "langchain_ollama"), ("ollama", "@langchain/ollama")),
 )
-SERVICE_NAME = {provider: name for provider, name, _, _ in SDKS}
-_PY_PROVIDER = {module: provider for provider, _, modules, _ in SDKS for module in modules}
-_JS_PROVIDER = {package: provider for provider, _, _, packages in SDKS for package in packages}
+SERVICE_NAME = {provider: name for provider, name, _, _ in SDKS}                                # 제공사 → 서비스 이름
+_PY_PROVIDER = {module: provider for provider, _, modules, _ in SDKS for module in modules}      # 파이썬 모듈 → 제공사
+_JS_PROVIDER = {package: provider for provider, _, _, packages in SDKS for package in packages}  # JS 패키지 → 제공사
 
-PYTHON_SUFFIXES = frozenset({".py", ".pyw", ".ipynb"})
-JS_SUFFIXES = frozenset({".js", ".jsx", ".cjs", ".mjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte"})
-# 줄 맨 앞의 import … from "x" · import "x" · export … from "x", 그리고 어디서든 require("x") · import("x")
+PYTHON_SUFFIXES = frozenset({".py", ".pyw", ".ipynb"})                                                        # import 를 읽는 파이썬·노트북 파일의 확장자
+JS_SUFFIXES = frozenset({".js", ".jsx", ".cjs", ".mjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte"})    # import 를 읽는 JS·TS 파일의 확장자
+# JS·TS 의 import 를 찾는 패턴: 줄 맨 앞의 import … from "x" · import "x" · export … from "x", 그리고 어디서든 require("x") · import("x")
 _JS_IMPORTS = (
     re.compile(r"""^[ \t]*import\s+(?:[\w$*{},\s]+?\s+from\s+)?['"]([^'"\n]+)['"]""", re.MULTILINE),
     re.compile(r"""^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s+from\s+['"]([^'"\n]+)['"]""", re.MULTILINE),
@@ -65,8 +71,8 @@ _JS_IMPORTS = (
 
 
 def discover_services(doc: dict, scan_dir: str | None) -> dict:
-    """머리 설명대로 services[] 와 그 관계를 고친다. 서비스도 SDK import 도 없으면 문서는 그대로다.
-    scan_dir 는 코드를 읽을 디렉터리이고, None 이면(이미지를 풀지 못했으면) 읽을 코드가 없어 SDK import 가 없는 것으로 본다."""
+    """services[] 와 그 관계를 SDK import 에 맞춰 고친 문서를 돌려준다 (머리 설명의 표). 서비스도 SDK import 도 없으면 문서는 그대로다.
+        scan_dir   코드를 읽을 디렉터리 (None 이면 SDK import 가 없는 것으로 본다)"""
     services = doc.get("services") or []
     imported = _sdk_imports(Path(scan_dir)) if scan_dir is not None and Path(scan_dir).is_dir() else {}
     if not services and not imported:
@@ -90,7 +96,7 @@ def discover_services(doc: dict, scan_dir: str | None) -> dict:
 
 
 def _sdk_imports(root: Path) -> dict[str, list[str]]:
-    """대상 디렉터리의 소스가 import 하는 SDK. 제공사 → 그 import 가 있는 파일들 (대상 기준 상대 경로)."""
+    """대상 디렉터리의 소스가 import 하는 SDK 를 제공사 → 그 import 가 있는 파일들(대상 기준 상대 경로)로 돌려준다."""
     found: dict[str, list[str]] = {}
     root_resolved = root.resolve()
     for dirpath, dirnames, filenames in os.walk(root):
@@ -111,7 +117,7 @@ def _sdk_imports(root: Path) -> dict[str, list[str]]:
 
 
 def _python_providers(path: Path, rel: str) -> set[str]:
-    """파이썬 소스나 노트북 하나가 import 하는 SDK 의 제공사. 파싱이 안 되면 건너뛰고 알린다."""
+    """파이썬 소스나 노트북 하나가 import 하는 SDK 의 제공사를 돌려준다. 파싱이 안 되면 -v 줄을 찍고 빈 set 을 돌려준다."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
         tree = ast.parse(notebook_code(text) if path.suffix.lower() == ".ipynb" else text)
@@ -136,7 +142,7 @@ def _python_providers(path: Path, rel: str) -> set[str]:
 
 
 def _js_providers(path: Path) -> set[str]:
-    """JS·TS 소스 하나가 import 하는 SDK 의 제공사. 패키지 이름은 @scope/name 이나 name 까지만 본다 (openai/resources → openai)."""
+    """JS·TS 소스 하나가 import 하는 SDK 의 제공사를 돌려준다. 패키지 이름은 @scope/name 이나 name 까지만 본다 (openai/resources → openai)."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -152,7 +158,7 @@ def _js_providers(path: Path) -> set[str]:
 
 
 def _new_service(provider: str) -> dict:
-    """cdxgen 이 SDK import 로 만드는 서비스와 같은 모양 (bom-ref 규칙도 같다)."""
+    """제공사의 서비스를 만들어 돌려준다. cdxgen 이 SDK import 로 만드는 서비스와 같은 모양이다 (bom-ref 규칙도 같다)."""
     name = SERVICE_NAME[provider]
     return {"bom-ref": f"urn:service:ai:{provider}:{re.sub(r'[^a-zA-Z0-9._:-]+', '-', name)}", "group": provider, "name": name,
             "provider": {"name": provider}, "tags": ["ai", provider]}
@@ -178,6 +184,7 @@ def _fix_relations(doc: dict, dropped: set[str], kept: dict[str, str]) -> None:
 
 
 def _walk(components):
+    """컴포넌트와 그 아래에 든 컴포넌트를 차례로 낸다."""
     for c in components:
         yield c
         yield from _walk(c.get("components") or [])

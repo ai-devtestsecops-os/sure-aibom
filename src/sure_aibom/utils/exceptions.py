@@ -18,6 +18,7 @@ class StopError(Exception):
         service/scan_service.py   scan              syft 와 cdxgen 이 둘 다 문서를 내지 못했을 때"""
 
     def __init__(self, *reasons: str) -> None:
+        """reasons 는 더 진행할 수 없는 이유들이다."""
         super().__init__("; ".join(reasons))
         self.reasons = list(reasons)
 

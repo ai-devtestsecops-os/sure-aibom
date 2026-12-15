@@ -1,10 +1,11 @@
-"""syft — 소프트웨어 생산자.
+"""syft 로 S-BOM 을 생성한다.
 
-모델 카탈로거(ai 태그: gguf, safetensors)는 끈다. 모델은 cdxgen 이 맡는다.
+    generate_sbom   S-BOM 생성
+
+syft 는 이렇게 돌린다.
     SYFT_COMPLIANCE_MISSING_VERSION=keep syft <target> --select-catalogers -ai -o cyclonedx-json@1.7=<out>
-
-버전을 못 찾은 패키지(pom 의 버전 없는 의존성 등)에 syft 는 기본값으로 `UNKNOWN` 을 적는다. keep 이면 version 을 비워 둔다
-(purl 은 어느 쪽이든 버전 없이 같다).
+    --select-catalogers -ai                  모델 카탈로거(ai 태그: gguf, safetensors)를 끈다
+    SYFT_COMPLIANCE_MISSING_VERSION=keep     버전을 못 찾은 패키지(pom 의 버전 없는 의존성 등)의 version 을 UNKNOWN 으로 채우지 않고 비워 둔다
 
 출력은 값을 더하지 않고 다음만 고친다 (도구 값의 정리라 출처는 syft 그대로다).
     파일 컴포넌트 이름        스캔에 넘긴 절대경로 → 스캔 루트 기준 (디렉터리 스캔만)
@@ -13,7 +14,6 @@
     externalReferences       종류를 바로잡는다. npm package.json 의 repository.url 은 distribution → vcs,
                              apk 의 U:(프로젝트 주소)는 distribution → website. pip 의 file:// 설치 주소(로컬 경로)는 vcs 가 아니라 뺀다.
                              jar 의 해시를 url "" 인 build-meta 에 두는 것은 컴포넌트 hashes 로 옮긴다
-나머지 syft:* properties 는 출력 직전에 지운다 (form.drop_tool_properties).
 """
 from __future__ import annotations
 
@@ -25,11 +25,11 @@ from ..utils.proc import load_json_file, run
 from .common.component import CDX_SPEC_VERSION, groups
 from .common.stage import stage, stage_failed
 
-ENV = {"SYFT_COMPLIANCE_MISSING_VERSION": "keep"}
+ENV = {"SYFT_COMPLIANCE_MISSING_VERSION": "keep"}           # syft 를 돌릴 때 주는 환경 변수 (머리 설명)
 
-_LOCATION = re.compile(r"^syft:location:(\d+):path$")
-_LICENSE_HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
-METADATA_TYPE = "syft:package:metadataType"
+_LOCATION = re.compile(r"^syft:location:(\d+):path$")       # 패키지를 찾은 파일 경로를 담은 프로퍼티 이름 (syft:location:0:path)
+_LICENSE_HASH = re.compile(r"^sha256:[0-9a-f]{64}$")        # 라이선스 이름 자리에 적힌 본문 해시 (sha256:<64자>)
+METADATA_TYPE = "syft:package:metadataType"                 # 패키지 메타데이터 종류를 담은 프로퍼티 이름 (값 예: javascript-npm-package)
 # 메타데이터 종류 → (syft 가 붙인 종류, 바른 종류)
 REFERENCE_TYPE_FIXES = {
     "javascript-npm-package": ("distribution", "vcs"),       # package.json 의 repository.url
@@ -38,7 +38,7 @@ REFERENCE_TYPE_FIXES = {
 
 
 def generate_sbom(target: str, workdir: Path, failed: list[str]) -> dict | None:
-    """S-BOM 단계. syft 로 문서를 만들고 단계 줄을 찍는다. syft 가 실패하면 실패한 단계 줄을 찍고, failed 에 "syft" 를 적고, None 을 돌려준다."""
+    """syft 로 S-BOM 을 생성하고 단계 줄을 찍는다. syft 가 실패하면 실패한 단계 줄을 찍고, failed 에 "syft" 를 적고, None 을 돌려준다."""
     try:
         doc = _run_syft(target, workdir)
     except RunnerError as e:
@@ -69,9 +69,8 @@ def _run_syft(target: str, workdir: Path) -> dict:
 
 
 def _relativize_file_components(doc: dict, target: str) -> dict:
-    """syft 는 패키지가 발견된 파일을 `type: file` 컴포넌트(해시 포함)로 내는데, 이름이 스캔 시
-    넘긴 절대경로다. 패키지 쪽 `syft:location:N:path` 는 스캔 루트 기준(`/requirements.txt`)이라
-    둘을 맞추고 스캔 머신의 경로가 BOM 에 새지 않게 한다. 디렉터리 스캔에만 해당한다."""
+    """파일 컴포넌트의 이름을 절대경로에서 스캔 루트 기준 경로로 바꾼다 (/home/me/app/requirements.txt → /requirements.txt).
+    디렉터리 스캔일 때만 한다."""
     root = str(Path(target).resolve())
     if not Path(root).is_dir():
         return doc
@@ -112,6 +111,7 @@ def _tidy(comp: dict) -> None:
 
 
 def _evidence_from_locations(comp: dict) -> None:
+    """패키지를 찾은 파일 경로를 프로퍼티(_LOCATION)에서 읽어 evidence.occurrences 에 더한다. 앞의 / 는 빼고, 이미 있는 경로는 더하지 않는다."""
     found = []
     for p in comp.get("properties") or []:
         m = _LOCATION.match(str(p.get("name") or "")) if isinstance(p, dict) else None
@@ -128,6 +128,7 @@ def _evidence_from_locations(comp: dict) -> None:
 
 
 def _add_hashes(comp: dict, hashes: list[dict]) -> None:
+    """컴포넌트의 hashes 에 해시들을 더한다. 이미 있는 해시는 더하지 않는다."""
     have = {(h.get("alg"), h.get("content")) for h in comp.get("hashes") or []}
     new = [h for h in hashes if isinstance(h, dict) and h.get("alg") and h.get("content") and (h["alg"], h["content"]) not in have]
     if new:
