@@ -174,7 +174,7 @@ def generate_dbom(doc: dict, scan_dir: str | None, data_paths: Iterable[str] = (
     for hf_id, revision in hub_data.items():
         if revision:
             if revisions.get(hf_id, revision) != revision:
-                detail(f"[dataset] {hf_id}: --data revision {revision} used over {revisions[hf_id]} in code")
+                detail(f"[dataset] {hf_id}: given revision {revision} used over {revisions[hf_id]} in code")
             revisions[hf_id] = revision
 
     # --data 로 준 것도 코드에서 찾은 것과 같은 모양으로 만들고 루트가 dependsOn 한다. evidence 에는 코드에서 찾은 위치만 적는다
@@ -187,7 +187,7 @@ def generate_dbom(doc: dict, scan_dir: str | None, data_paths: Iterable[str] = (
             by_hf_id[hf_id] = comp
             new_refs.append(comp["bom-ref"])
         if hf_id in hub_data:
-            detail(f"[dataset] {hf_id}: given with --data" + (f" at revision {hub_data[hf_id]}" if hub_data[hf_id] else ""))
+            detail(f"[dataset] {hf_id}: given directly" + (f" at revision {hub_data[hf_id]}" if hub_data[hf_id] else ""))
         if hf_id in code_calls:
             occurrences = comp.setdefault("evidence", {}).setdefault("occurrences", [])
             known = {o.get("location") for o in occurrences}
@@ -248,7 +248,7 @@ def check_data_args(values: Iterable[str]) -> None:
     if missing:
         raise StopError(f"data path not found: {', '.join(missing)}")
     # ③ 리비전을 준 허브 데이터셋의 그 리비전이 허브에 있는가. 없다고 답한 것마다 오류 하나
-    not_found = [f"--data {ref}: revision not found on huggingface.co ({reason})" for ref, reason in _missing_revisions(hub_data)]
+    not_found = [f"{ref}: revision not found on huggingface.co ({reason})" for ref, reason in _missing_revisions(hub_data)]
     if not_found:
         raise StopError(*not_found)
 
@@ -268,9 +268,9 @@ def _split_data_args(values: Iterable[str]) -> tuple[list[str], dict[str, str | 
         hf_id = hf_id.rstrip("/")
         # 꼴 확인: hf://datasets/ 로 시작하는가, id 꼴이 맞는가 (owner/name 또는 name), @ 뒤 리비전 꼴이 맞는가
         if not value.startswith(HF_DATA_ARG) or not HF_ID.match(hf_id) or (at and not _HF_REVISION.match(revision)):
-            raise ValueError(f"--data {value}: not a Hugging Face dataset, use hf://datasets/<owner>/<name>[@<revision>]")
+            raise ValueError(f"{value}: not a Hugging Face dataset, use hf://datasets/<owner>/<name>[@<revision>]")
         if hf_id in hub_data and hub_data[hf_id] != (revision or None):   # 같은 id 를 다른 리비전으로 또 줬다
-            raise ValueError(f"--data {hf_id}: given with two revisions ({hub_data[hf_id] or 'latest'}, {revision or 'latest'})")
+            raise ValueError(f"dataset {hf_id}: given with two revisions ({hub_data[hf_id] or 'latest'}, {revision or 'latest'})")
         hub_data[hf_id] = revision or None
     return local, hub_data
 

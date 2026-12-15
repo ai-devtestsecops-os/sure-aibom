@@ -1130,7 +1130,7 @@ def test_the_data_revision_wins_over_the_revision_in_code_and_offline_both_keep_
     write(tmp_path, "src/train.py", 'load_dataset("stanfordnlp/imdb", revision="aaaa")\nload_dataset("acme/eval-set", revision="v1")\n')
     logs.clear()
     generate_dbom(doc_of(), str(tmp_path), data_paths=["hf://datasets/stanfordnlp/imdb@main"])
-    assert "main" in calls and "aaaa" not in calls and any("--data revision main used over aaaa in code" in m for m in logs)
+    assert "main" in calls and "aaaa" not in calls and any("given revision main used over aaaa in code" in m for m in logs)
     monkeypatch.setattr(hub, "hf_reachable", lambda: False)
     found = datasets(generate_dbom(doc_of(), str(tmp_path), data_paths=["hf://datasets/stanfordnlp/imdb@main"]))
     assert found[IMDB_REF]["version"] == "main" and found["pkg:huggingface/datasets/acme/eval-set"]["version"] == "v1"   # 못 물으면 리비전 그대로
@@ -1163,10 +1163,10 @@ def test_check_data_args_looks_at_the_form_then_local_paths_then_hub_revisions(t
     check_data_args([])                                                                                # 문제가 없으면 조용히 끝난다
     check_data_args([here, "hf://datasets/stanfordnlp/imdb"])
     assert reasons([nope, "hf://datasets/a/b/train.csv", gone]) == [
-        "--data hf://datasets/a/b/train.csv: not a Hugging Face dataset, use hf://datasets/<owner>/<name>[@<revision>]"]
+        "hf://datasets/a/b/train.csv: not a Hugging Face dataset, use hf://datasets/<owner>/<name>[@<revision>]"]
     assert reasons([nope, here, also, gone]) == [f"data path not found: {nope}, {also}"]
     assert asked == []                                                                                 # 여기까지는 허브에 묻지 않았다
-    assert reasons([here, gone]) == [f"--data {gone}: revision not found on huggingface.co (Invalid rev id: gone)"]
+    assert reasons([here, gone]) == [f"{gone}: revision not found on huggingface.co (Invalid rev id: gone)"]
     assert asked == [IMDB]
 
 

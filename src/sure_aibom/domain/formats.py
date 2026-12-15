@@ -33,5 +33,5 @@ def resolve_spec(fmt: str, spec: str | None, also: str = "") -> str:
     준 spec 이 그 형식의 것이 아니면 StopError 다 (이유에 쓸 수 있는 spec 을 같이 적는다). also 는 그 이유에 덧붙일 말이다."""
     spec = spec or next(iter(SPEC_BY_FORMAT[fmt]))
     if spec not in SPEC_BY_FORMAT[fmt]:
-        raise StopError(f"--spec {spec} is not a {fmt} spec{also} (use {' or '.join(SPEC_BY_FORMAT[fmt])})")
+        raise StopError(f"{spec} is not a {fmt} spec{also} (use {' or '.join(SPEC_BY_FORMAT[fmt])})")
     return spec

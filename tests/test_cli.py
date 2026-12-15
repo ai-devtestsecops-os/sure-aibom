@@ -76,7 +76,7 @@ def test_hub_datasets_in_data_are_not_paths_and_a_malformed_one_stops_the_scan(t
     monkeypatch.setattr(syft_engine, "_run_syft", lambda *a: pytest.fail("--data 가 틀렸는데 도구를 돌렸다"))
     out = tmp_path / "bom.json"
     assert main(["scan", str(tmp_path), "-o", str(out), "--data", "hf://datasets/a/b/train.csv"]) == 2
-    assert "[sure-aibom] error: --data hf://datasets/a/b/train.csv: not a Hugging Face dataset" in capsys.readouterr().err
+    assert "[sure-aibom] error: hf://datasets/a/b/train.csv: not a Hugging Face dataset" in capsys.readouterr().err
     assert main(["scan", str(tmp_path), "-o", str(out), "--data", "hf://datasets/stanfordnlp/imdb", "--data", str(tmp_path / "nope")]) == 2
     assert f"[sure-aibom] error: data path not found: {tmp_path / 'nope'}\n" in capsys.readouterr().err   # 허브 데이터셋은 경로로 보지 않는다
     assert not out.exists()
@@ -88,7 +88,7 @@ def test_a_revision_the_hub_says_does_not_exist_stops_the_scan_before_any_tool_r
     monkeypatch.setattr(hub, "fetch_revision_error", lambda hf_id, revision: (404, f"Invalid rev id: {revision}"))
     out = tmp_path / "bom.json"
     assert main(["scan", str(tmp_path), "-o", str(out), "--data", "hf://datasets/stanfordnlp/imdb@nope-branch"]) == 2
-    assert ("[sure-aibom] error: --data hf://datasets/stanfordnlp/imdb@nope-branch: revision not found on huggingface.co "
+    assert ("[sure-aibom] error: hf://datasets/stanfordnlp/imdb@nope-branch: revision not found on huggingface.co "
             "(Invalid rev id: nope-branch)") in capsys.readouterr().err
     assert not out.exists()
 
@@ -113,8 +113,8 @@ def test_groups_count_only_real_datasets_as_datasets():
 
 
 @pytest.mark.parametrize("argv, message", [
-    (["scan", "./nowhere", "--format", "spdx", "--spec", "1.7"], "--spec 1.7 is not a spdx spec (use 3.0.1 or v0.6)"),
-    (["scan", "./nowhere", "--spec", "3.0.1"], "--spec 3.0.1 is not a cyclonedx spec (use 1.7 or v0.6)"),
+    (["scan", "./nowhere", "--format", "spdx", "--spec", "1.7"], "1.7 is not a spdx spec (use 3.0.1 or v0.6)"),
+    (["scan", "./nowhere", "--spec", "3.0.1"], "3.0.1 is not a cyclonedx spec (use 1.7 or v0.6)"),
 ])
 def test_a_spec_of_the_other_format_is_a_usage_error_before_anything_runs(argv, message, capsys):
     """형식과 spec 이 맞지 않으면 대상을 보기도 전에 2 로 끝낸다 (없는 대상을 줘도 그 오류가 아니라 이 오류다)."""
@@ -126,7 +126,7 @@ def test_validate_refuses_a_spec_of_the_other_format(tmp_path, capsys):
     spdx = tmp_path / "bom.spdx.json"
     spdx.write_text('{"@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld", "@graph": []}', encoding="utf-8")
     assert main(["validate", str(spdx), "--spec", "1.7"]) == 2
-    assert "--spec 1.7 is not a spdx spec" in capsys.readouterr().err
+    assert "error: 1.7 is not a spdx spec" in capsys.readouterr().err
     neither = tmp_path / "x.json"
     neither.write_text('{"hello": 1}', encoding="utf-8")
     assert main(["validate", str(neither), "--spec", "1.7"]) == 2
@@ -178,7 +178,7 @@ def test_scan_reports_an_output_path_it_cannot_write(tmp_path, monkeypatch, caps
 def test_the_scan_service_reports_a_spec_of_the_other_format_and_picks_the_default_when_none_is_given(tmp_path, capsys):
     """명령줄을 거치지 않고 service 를 불러도, 형식에 맞지 않는 spec 은 오류로 돌려주고, spec 을 주지 않으면 그 형식의 기본으로 간다."""
     result = scan_service.scan(str(tmp_path), [], "cyclonedx", "3.0.1", None)
-    assert (result.status, result.message, result.errors) == ("error", "", ["--spec 3.0.1 is not a cyclonedx spec (use 1.7 or v0.6)"])
+    assert (result.status, result.message, result.errors) == ("error", "", ["3.0.1 is not a cyclonedx spec (use 1.7 or v0.6)"])
     result = scan_service.scan(str(tmp_path / "nowhere"), [], "spdx", None, None)
     assert (result.status, result.errors) == ("error", [f"target not found: {tmp_path / 'nowhere'}"])
     assert capsys.readouterr().err == ""

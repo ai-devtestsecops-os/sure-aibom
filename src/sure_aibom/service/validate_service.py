@@ -40,5 +40,5 @@ def validate(path: str, spec: str | None) -> Result:
     # 결과: 스키마에 맞았는지를 글 한 줄과 같이 돌려준다
     name = f"{SPEC_BY_FORMAT[fmt][spec].name} schema"
     if not valid:
-        return Result(INVALID, f"Invalid against the {name} (--spec {spec}): {path}")
+        return Result(INVALID, f"Invalid against the {name}: {path}")
     return Result(OK, f"Valid against the {name}: {path}")
