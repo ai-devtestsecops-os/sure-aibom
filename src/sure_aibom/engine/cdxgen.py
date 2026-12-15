@@ -21,10 +21,9 @@ import re
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote
 
-from ..domain.components import groups
 from ..utils.exceptions import RunnerError
 from ..utils.proc import load_json_file, run
-from .common.component import CDX_SPEC_VERSION, MODEL_TYPE
+from .common.component import CDX_SPEC_VERSION, MODEL_TYPE, groups
 from .common.licenses import license_entry
 from .common.stage import stage, stage_failed
 

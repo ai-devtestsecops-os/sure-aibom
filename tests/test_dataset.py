@@ -15,13 +15,12 @@ import pytest
 import sure_aibom.engine.common.hub as hub
 import sure_aibom.engine.dataset as ds
 from sure_aibom.engine.owasp_aibom_generator import _skip_reason
-from sure_aibom.engine.common.component import INTERNAL_PREFIX
+from sure_aibom.engine.common.component import INTERNAL_PREFIX, hf_dataset_id_of, is_dataset
 from sure_aibom.engine.common.licenses import card_licenses, license_entry
 from sure_aibom.engine.dataset import _missing_revisions, check_data_args, generate_dbom
 from sure_aibom.engine.merge import merge_boms
 from sure_aibom.engine.form import place_regulation_fields
 from sure_aibom.engine.validation import _validate_cdx
-from sure_aibom.domain.components import hf_dataset_id_of, is_dataset
 from sure_aibom.domain.facts import Facts
 from sure_aibom.utils.exceptions import StopError
 

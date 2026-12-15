@@ -43,12 +43,11 @@ import re
 import uuid
 from urllib.parse import quote
 
-from ..domain.components import is_dataset
 from ..domain.facts import Facts
 from ..domain.formats import SPEC_BY_FORMAT
 from ..utils.counts import plural
 from ..utils.log import detail
-from .common.component import MODEL_TYPE, identity
+from .common.component import MODEL_TYPE, identity, is_dataset
 from .common.stage import stage
 
 SPEC_VERSION = "3.0.1"

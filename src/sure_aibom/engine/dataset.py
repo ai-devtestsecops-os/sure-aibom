@@ -74,14 +74,13 @@ from typing import Iterable
 
 import yaml
 
-from ..domain.components import (DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DATASET_PURL_PREFIX, HF_DATASET_URL, HF_ID,
-                                 hf_dataset_id_of, is_dataset)
 from ..domain.facts import Facts
 from ..utils.counts import plural
 from ..utils.exceptions import StopError
 from ..utils.log import detail
 from .common import hub
-from .common.component import INTERNAL_PREFIX, LOCAL_DATASET_REF_PREFIX, MODEL_TYPE, fill_missing, hub_model_id
+from .common.component import (DATA_TYPE, DATASET_KIND, HF_DATASET_PURL, HF_DATASET_PURL_PREFIX, HF_DATASET_URL, HF_ID, INTERNAL_PREFIX,
+                               LOCAL_DATASET_REF_PREFIX, MODEL_TYPE, fill_missing, hf_dataset_id_of, hub_model_id, is_dataset)
 from .common.files import SKIP_DIRS, find_file, is_inside, notebook_code, relative_path
 from .common.licenses import card_licenses
 from .common.stage import note, stage

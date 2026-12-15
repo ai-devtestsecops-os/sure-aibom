@@ -11,7 +11,7 @@ import sure_aibom.engine.syft as syft_engine
 import sure_aibom.service.scan_service as scan_service
 from sure_aibom import NAME, __version__
 from sure_aibom.cli import HELP, build_parser, main
-from sure_aibom.domain.components import groups
+from sure_aibom.engine.common.component import groups
 
 README = Path(__file__).parents[1] / "README.md"
 

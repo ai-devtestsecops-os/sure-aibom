@@ -6,5 +6,4 @@
     exit_codes.py    명령들이 돌려주는 종료 코드
     result.py        service 의 명령 함수가 돌려주는 결과
     facts.py         CycloneDX 에 자리가 없어 메모리로만 들고 가는 값
-    components.py    데이터셋 컴포넌트를 알아보는 함수와 상수, 컴포넌트 묶어 세기
 """

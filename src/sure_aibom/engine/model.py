@@ -51,12 +51,11 @@ import struct
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
-from ..domain.components import HF_ID
 from ..domain.facts import Facts
 from ..utils.counts import plural
 from ..utils.log import detail
 from .common import hub
-from .common.component import INTERNAL_MODEL_PREFIX, MODEL_TYPE, hub_model_id
+from .common.component import HF_ID, INTERNAL_MODEL_PREFIX, MODEL_TYPE, hub_model_id
 from .common.files import find_file, is_inside, relative_path
 from .common.licenses import card_licenses
 from .common.stage import stage

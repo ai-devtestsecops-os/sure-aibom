@@ -43,10 +43,9 @@ import json
 import re
 from typing import Iterable
 
-from ..domain.components import DATA_TYPE, HF_DATASET_PURL_PREFIX
 from ..utils.log import detail
-from .common.component import (HYPERPARAMETER_BY_PROPERTY, HYPERPARAMETER_JSON, INTERNAL_MODEL_PREFIX, INTERNAL_PREFIX,
-                               LOCAL_DATASET_REF_PREFIX, MODEL_TYPE)
+from .common.component import (DATA_TYPE, HF_DATASET_PURL_PREFIX, HYPERPARAMETER_BY_PROPERTY, HYPERPARAMETER_JSON,
+                               INTERNAL_MODEL_PREFIX, INTERNAL_PREFIX, LOCAL_DATASET_REF_PREFIX, MODEL_TYPE)
 from .common.stage import stage
 
 FORMS = ("properties", "typed")
