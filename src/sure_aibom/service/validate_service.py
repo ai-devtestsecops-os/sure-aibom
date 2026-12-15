@@ -1,7 +1,7 @@
 """validate 의 흐름. BOM 파일 읽기 → 형식 알아내기 → spec 고르기 → 스키마 검증 → 결과.
 
 BOM 파일은 utils/json_file.py 의 read_json 으로 읽는다. 어떻게 끝났는지는 결과(domain/result.py 의 Result)로 돌려주고, 줄로 찍는 것은 controller 가 한다.
-파일을 읽지 못하거나, CycloneDX 도 SPDX 도 아니거나, 준 spec 이 그 형식의 것이 아니면 그것을 찾은 곳이 StopError 로 던지고 (utils/exceptions.py. 형식은 validate 가 던진다),
+파일을 읽지 못하거나, CycloneDX 도 SPDX 도 아니거나, 준 spec 이 그 형식의 것이 아니면 그것을 찾은 곳이 StopError 로 던지고 (utils/exceptions.py),
 validate 가 한 곳에서 받아 결과로 바꾼다.
 스키마에 어긋난 곳은 engine/validation.py 가 log 로 찍는다.
 """
@@ -23,10 +23,8 @@ def validate(path: str, spec: str | None) -> Result:
         # BOM 읽기: 파일을 읽지 못하거나 JSON 이 아니면 StopError 다
         doc = read_json(path)
 
-        # 형식 알아내기: 문서에서 읽는다. CycloneDX 도 SPDX 도 아니면 검증하지 않고 그 이유를 돌려주고 끝낸다
-        fmt = detect_format(doc)
-        if fmt is None:
-            raise StopError(f"not a CycloneDX or SPDX document (no bomFormat or @context): {path}")
+        # 형식 알아내기: 문서에서 읽는다. CycloneDX 도 SPDX 도 아니면 StopError 다
+        fmt = detect_format(doc, path)
 
         # spec 고르기: 주지 않았으면 그 형식의 기본 spec 을 쓴다. 준 spec 이 그 형식의 것이 아니면 맞는 스키마가 없어 StopError 다
         spec = resolve_spec(fmt, spec, also=f", and {path} is a {fmt} document")
@@ -34,7 +32,7 @@ def validate(path: str, spec: str | None) -> Result:
         # 스키마 검증: 어긋난 곳은 engine/validation.py 가 찍고, 여기서는 맞았는지만 받는다
         valid = validate_doc(doc, fmt, spec)
     except StopError as e:
-        # 더 진행할 수 없는 문제: 문제를 찾은 곳(여기나 부른 함수)이 던진 이유를 돌려주고 끝낸다
+        # 더 진행할 수 없는 문제: 문제를 찾은 곳이 던진 이유를 돌려주고 끝낸다
         return Result(ERROR, errors=e.reasons)
 
     # 결과: 스키마에 맞았는지를 글 한 줄과 같이 돌려준다

@@ -8,6 +8,7 @@ import pytest
 from sure_aibom.engine.spdx import convert_to_spdx, _spdx_text
 from sure_aibom.engine.validation import _schema_for, _validate_spdx, detect_format, validate_doc
 from sure_aibom.domain.facts import Facts
+from sure_aibom.utils.exceptions import StopError
 
 NS = "urn:uuid:3b1f6c2e-8a4d-4c1e-9f7a-0d2b5e6a7c91"
 ROOT, BERT, REVIEWS, LOCAL, LIB, FILE, OS_REF = ("container:/acme-app:1.4.0@", "pkg:huggingface/acme/acme-bert", "pkg:huggingface/datasets/acme/reviews",
@@ -319,8 +320,12 @@ def test_convert_rejects_an_unknown_spec():
 
 def test_validate_detects_the_format_and_refuses_a_spec_of_the_other_format(logs):
     cdx, spdx = doc_of(), convert_to_spdx(doc_of(), "3.0.1")
-    assert (detect_format(cdx), detect_format(spdx), detect_format({"x": 1})) == ("cyclonedx", "spdx", None)
-    assert _schema_for("cyclonedx", "3.0.1") is None and _schema_for("spdx", "1.7") is None
+    assert (detect_format(cdx, "a.json"), detect_format(spdx, "a.json")) == ("cyclonedx", "spdx")
+    with pytest.raises(StopError, match=r"not a CycloneDX or SPDX document \(no bomFormat or @context\): a.json"):
+        detect_format({"x": 1}, "a.json")
+    for fmt, spec in (("cyclonedx", "3.0.1"), ("spdx", "1.7")):
+        with pytest.raises(ValueError):
+            _schema_for(fmt, spec)
     assert _schema_for("cyclonedx", "v0.6") is not None and _schema_for("spdx", "v0.6") is not None
     assert validate_doc(spdx, "spdx", "3.0.1")
     with pytest.raises(ValueError):
