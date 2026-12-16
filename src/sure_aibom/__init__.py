@@ -6,7 +6,7 @@
 
 domain 과 utils 는 모든 층에서 사용할 수 있다.
 코드의 위치는 다음 순서로 정한다. sure-aibom 에 의존하지 않으면 utils, 층 사이에서 주고받는 값과 자료형이면 domain,
-engine 의 작업들만 공유하면 engine/common, 그 밖에는 사용하는 층에 둔다.
+engine 의 작업들만 공유하면 engine/common, 그 밖에는 하는 일이 정의에 맞는 층에 둔다.
 """
 from importlib.metadata import version
 
