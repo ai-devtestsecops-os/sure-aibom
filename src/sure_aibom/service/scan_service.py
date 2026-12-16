@@ -1,10 +1,10 @@
-"""scan 의 실행 흐름을 제어하고, 결과를 돌려준다 (domain/result.py 의 Result).
+"""scan 의 처리 흐름을 제어하고, 결과를 돌려준다 (domain/result.py 의 Result).
 
     scan    spec 고르기 → 입력 확인(대상, --data) → 시작 줄
             → S-BOM(syft) → 이미지 받기 → 이미지 풀기 → M-BOM(cdxgen) → AI 서비스 수정
             → M-BOM 보강(로컬 모델 파일, Hub API, OWASP aibom-generator) → D-BOM → 병합 → 규제 필드 → SPDX 변환 (형식이 spdx 일 때만) → BOM 쓰기
 
-더 진행할 수 없으면 StopError 로 멈춘다 (utils/exceptions.py). 문제를 찾은 곳이 던지고, scan 이 한 곳에서 받는다.
+처리를 중단해야 하는 오류는 StopError 다 (utils/exceptions.py). 발견한 곳에서 던지고, scan 에서만 받는다.
 형식에 없는 spec, 없는 대상, 틀린 --data, syft·cdxgen 둘 다 실패, BOM 을 쓰지 못함이 그 경우다.
 
 돌려주는 Result:
@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 from ..domain.facts import Facts
-from ..domain.formats import SPEC_BY_FORMAT, resolve_spec
+from ..domain.formats import SPEC_BY_FORMAT
 from ..domain.result import ERROR, OK, Result
 from ..engine.ai_service import discover_services
 from ..engine.cdxgen import empty_bom, generate_mbom
@@ -30,6 +30,7 @@ from ..engine.merge import merge_boms, summary_text
 from ..engine.model import enrich_hub_models, enrich_local_models
 from ..engine.owasp_aibom_generator import enrich_with_owasp_aibom_generator
 from ..engine.spdx import convert_to_spdx
+from ..engine.spec import resolve_spec
 from ..engine.syft import generate_sbom
 from ..engine.target import check_target, scan_root
 from ..utils.exceptions import StopError

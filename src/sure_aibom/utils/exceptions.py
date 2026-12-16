@@ -1,15 +1,15 @@
 """직접 만든 예외.
 
-    StopError              명령을 더 진행할 수 없는 문제. 문제를 찾은 곳이 던지고, service 가 받아 그 이유를 결과에 담아 끝낸다
+    StopError              처리를 중단해야 하는 오류. 발견한 곳에서 던지고, service 가 받아 그 이유를 결과에 담아 끝낸다
     RunnerError            외부 프로그램 실패. engine 의 단계 함수가 받아 실패한 단계 줄로 찍고, 명령은 이어 간다
     ImageExtractionError   이미지 tar 를 풀지 못함. 위와 같이 단계 실패다
 """
 
 
 class StopError(Exception):
-    """명령을 더 진행할 수 없는 문제. reasons 는 그 이유들이고, 이유마다 오류 줄 하나가 된다.
+    """처리를 중단해야 하는 오류. reasons 는 그 이유들이고, 이유마다 오류 줄 하나가 된다.
     받는 곳은 service 의 scan 과 validate 다 (service/scan_service.py, service/validate_service.py). 던지는 곳은 일곱이다.
-        domain/formats.py         resolve_spec      준 spec 이 그 형식의 것이 아닐 때
+        engine/spec.py            resolve_spec      준 spec 이 그 형식의 것이 아닐 때
         engine/target.py          check_target      경로로 준 대상이 없을 때
         engine/dataset.py         check_data_args   --data 값의 꼴이 틀렸거나, 로컬 경로가 없거나, 허브 데이터셋의 리비전이 허브에 없을 때
         engine/validation.py      detect_format     문서가 CycloneDX 도 SPDX 도 아닐 때
@@ -18,7 +18,7 @@ class StopError(Exception):
         service/scan_service.py   scan              syft 와 cdxgen 이 둘 다 문서를 내지 못했을 때"""
 
     def __init__(self, *reasons: str) -> None:
-        """reasons 는 더 진행할 수 없는 이유들이다."""
+        """reasons 는 처리를 중단하는 이유들이다."""
         super().__init__("; ".join(reasons))
         self.reasons = list(reasons)
 

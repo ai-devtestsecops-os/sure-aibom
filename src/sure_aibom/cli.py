@@ -1,4 +1,5 @@
-"""sure-aibom 의 명령줄. 명령과 옵션을 등록하고, 명령에 맞는 핸들러를 부른다 (controller/). 사용법은 README 또는 `sure-aibom --help`.
+"""명령줄의 명령과 옵션을 정한다. 사용할 수 있는 명령과 옵션을 정의하고, 입력된 명령을 그 명령을 맡는 함수(핸들러)에 연결한다.
+사용법은 README 또는 `sure-aibom --help`.
 
     build_parser   명령과 옵션 등록
     main           명령에 맞는 핸들러 부르기

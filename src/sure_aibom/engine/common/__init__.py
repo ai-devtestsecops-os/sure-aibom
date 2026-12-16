@@ -1,4 +1,4 @@
-"""engine 바로 아래 파일들만 같이 쓰는 것을 모은다.
+"""engine 의 작업들이 공유하는 상수와 함수를 둔다. 같은 코드가 여러 작업에 반복되지 않도록 한 곳에 둔다.
 
     hub.py         Hugging Face 허브 요청
     component.py   CycloneDX 컴포넌트를 알아보고, 합치고, 묶어 세는 상수와 함수

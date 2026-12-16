@@ -1,8 +1,8 @@
-"""validate 의 실행 흐름을 제어하고, 결과를 돌려준다 (domain/result.py 의 Result).
+"""validate 의 처리 흐름을 제어하고, 결과를 돌려준다 (domain/result.py 의 Result).
 
     validate    BOM 읽기 → 형식 알아내기 → spec 고르기 → 스키마 검증
 
-더 진행할 수 없으면 StopError 로 멈춘다 (utils/exceptions.py). 문제를 찾은 곳이 던지고, validate 가 한 곳에서 받는다.
+처리를 중단해야 하는 오류는 StopError 다 (utils/exceptions.py). 발견한 곳에서 던지고, validate 에서만 받는다.
 읽지 못한 파일, CycloneDX 도 SPDX 도 아닌 문서, 형식에 없는 spec 이 그 경우다.
 
 돌려주는 Result:
@@ -12,8 +12,9 @@
 """
 from __future__ import annotations
 
-from ..domain.formats import SPEC_BY_FORMAT, resolve_spec
+from ..domain.formats import SPEC_BY_FORMAT
 from ..domain.result import ERROR, INVALID, OK, Result
+from ..engine.spec import resolve_spec
 from ..engine.validation import detect_format, validate_doc
 from ..utils.exceptions import StopError
 from ..utils.json_file import read_json

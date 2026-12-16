@@ -1,8 +1,12 @@
 """sure-aibom. syft, cdxgen, OWASP aibom-generator 를 묶어 AI-BOM 을 만든다.
 
-    cli.py → controller/ → service/ → engine/      위에서 아래로만 부른다
-    domain/                                       sure-aibom 이 정한 것 가운데 두 층 이상이 같이 쓰는 것
-    utils/                                        sure-aibom 에 의존하지 않는 것
+    cli.py → controller/ → service/ → engine/      호출은 위에서 아래로만 한다
+    domain/                                       층 사이에서 주고받는 값과 자료형
+    utils/                                        sure-aibom 에 의존하지 않는 범용 기능
+
+domain 과 utils 는 모든 층에서 사용할 수 있다.
+코드의 위치는 다음 순서로 정한다. sure-aibom 에 의존하지 않으면 utils, 층 사이에서 주고받는 값과 자료형이면 domain,
+engine 의 작업들만 공유하면 engine/common, 그 밖에는 사용하는 층에 둔다.
 """
 from importlib.metadata import version
 

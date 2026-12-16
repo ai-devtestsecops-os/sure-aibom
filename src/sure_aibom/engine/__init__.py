@@ -1,7 +1,8 @@
-"""BOM 과 스캔 대상의 내용을 다룬다 (문서의 칸, 파일의 내용, 외부 도구와 허브의 응답). service 가 부른다.
-scan 에서 부르는 함수는 자기 일을 마치며 단계 줄을 찍는다 (common/stage.py).
-바로 아래 파일들은 서로 가져다 쓰지 않는다. 같이 쓰는 것은 common/ 에 둔다. domain 과 utils 를 가져다 쓴다.
+"""처리 흐름을 이루는 개별 작업을 수행한다.
+도구의 핵심 기능을 구현한다. 각 작업은 전달받은 값만으로 수행되며, 명령줄이나 실행 순서에 의존하지 않는다.
+바로 아래의 파일은 서로 가져다 쓰지 않는다. 공유하는 것은 common/ 에 둔다.
 
+    spec.py                    쓸 spec 정하기
     target.py                  스캔 대상에 대한 확인과 이름
     syft.py                    S-BOM 생성 (syft)
     container_tools.py         이미지 받기 (docker, podman, crane)
@@ -15,5 +16,5 @@ scan 에서 부르는 함수는 자기 일을 마치며 단계 줄을 찍는다 
     form.py                    규제 필드
     spdx.py                    SPDX 변환
     validation.py              스키마 검증
-    common/                    위 파일들만 같이 쓰는 것
+    common/                    위 파일들이 공유하는 상수와 함수
 """
