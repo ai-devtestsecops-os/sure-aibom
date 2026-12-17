@@ -28,7 +28,7 @@ GET /api/models/<id> 응답을 받아 비어 있는 필드만 채운다. cdxgen 
                              .modelArchitecture   config.architectures[0]
                              .inputs/outputs[].format   task 를 cdxgen 과 같은 표로 바꾼 것, 표에 없으면 widget 예시로
     modelCard.quantitativeAnalysis.performanceMetrics   model-index 결과의 metrics (cdxgen 과 같은 모양: type, value, slice)
-    (facts) releaseTime                          lastModified. CycloneDX 에 자리가 없어 메모리 부가 기록(facts.py)으로만 두고 SPDX 변환기가 적는다
+    aibom-internal:spdx:releaseTime             lastModified (SPDX 출력에만 나가는 값. merge 가 옮기고 지운다)
     aibom-internal:model:parameterCount         safetensors.total, 없으면 gguf.total (규제 필드 원본. form 이 옮기고 지운다)
     aibom-internal:model:maxSize                gguf.context_length (규제 필드 원본. form 이 옮기고 지운다)
 """
@@ -39,11 +39,11 @@ import struct
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
-from ..domain.facts import Facts
 from ..utils.counts import plural
 from ..utils.log import detail
 from .common import hub
 from .common.component import HF_ID, INTERNAL_MODEL_PREFIX, MODEL_TYPE, hub_model_id
+from .common.facts import note_release_time
 from .common.files import find_file, is_inside, relative_path
 from .common.licenses import card_licenses
 from .common.stage import stage
@@ -411,11 +411,10 @@ TASK_IO_FORMATS = {
 HUB_STAGE = "Enriching M-BOM (Hub API)"                    # 단계 줄에 적는 단계 이름
 
 
-def enrich_hub_models(doc: dict, model_infos: dict | None = None, facts: Facts | None = None) -> tuple[dict, dict, bool | None]:
+def enrich_hub_models(doc: dict, model_infos: dict | None = None) -> tuple[dict, dict, bool | None]:
     """허브 모델을 Hub API 응답으로 채우고 단계 줄을 찍은 뒤 (문서, 쓴 응답, 허브에 닿는지 본 결과)를 돌려준다.
         단계 줄                    "3 hub models" · "2 of 3 hub models (1 without hub info)" · "skipped: huggingface.co unreachable"
         model_infos                허브 모델 id → Hub API 응답 (실패면 None). 주지 않으면 허브에 닿는지 보고(hub.hf_reachable) 모델마다 받는다(hub.fetch_model_info)
-        facts                      주면 응답의 lastModified 를 그 모델의 releaseTime 으로 적는다
         쓴 응답                    허브 모델 id → Hub API 응답 (쓰지 못했으면 빈 dict)
         허브에 닿는지 본 결과      True, False (보지 않았으면 None)"""
     targets = {hf: c for c in doc.get("components", []) if (hf := hub_model_id(c))}
@@ -441,8 +440,7 @@ def enrich_hub_models(doc: dict, model_infos: dict | None = None, facts: Facts |
         info = model_infos.get(hf_id)
         if isinstance(info, dict):
             _apply_model_info(comp, hf_id, info)
-            if facts is not None and comp.get("bom-ref"):
-                facts.set_time(comp["bom-ref"], "releaseTime", info.get("lastModified"))
+            note_release_time(comp, info.get("lastModified"))
             filled += 1
         else:
             missing.append(hf_id)

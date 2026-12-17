@@ -19,7 +19,6 @@ import tempfile
 import traceback
 from pathlib import Path
 
-from ..domain.facts import Facts
 from ..domain.formats import SPEC_BY_FORMAT
 from ..domain.result import ERROR, OK, UNEXPECTED, Result
 from ..engine.ai_service import discover_services
@@ -80,21 +79,19 @@ def scan(target: str, data: list[str], fmt: str, spec: str | None, output: str |
                 raise StopError("neither syft nor cdxgen produced a BOM")
             ai_bom = ai_bom or empty_bom()                            # cdxgen 문서가 없으면 빈 문서를 쓴다
 
-            facts = Facts()                                           # CycloneDX 문서에 자리가 없어 메모리로만 들고 가는 값
-
             # AI 서비스 수정: AI 서비스를 코드의 SDK import 에 맞춰 고친다
             ai_bom = discover_services(ai_bom, scan_dir)
 
             # M-BOM 보강: 로컬 모델 파일, Hub API, OWASP aibom-generator 순서로 모델의 빈 필드를 채운다
             ai_bom = enrich_local_models(ai_bom, scan_dir)
-            ai_bom, model_infos, hub_reachable = enrich_hub_models(ai_bom, facts=facts)
+            ai_bom, model_infos, hub_reachable = enrich_hub_models(ai_bom)
             ai_bom = enrich_with_owasp_aibom_generator(ai_bom, workdir)
 
             # D-BOM: D-BOM 을 생성한다
-            ai_bom = generate_dbom(ai_bom, scan_dir, data, model_infos, hub_reachable, facts)
+            ai_bom = generate_dbom(ai_bom, scan_dir, data, model_infos, hub_reachable)
 
-            # 병합: S-BOM 과 M-BOM, D-BOM 을 한 문서로 합친다
-            merged = merge_boms([sbom, ai_bom], root=scan_root(target, image_name), facts=facts)
+            # 병합: S-BOM 과 M-BOM, D-BOM 을 한 문서로 합친다. facts 는 SPDX 출력에만 나가는 값이다 (데이터셋의 역할, 시각)
+            merged, facts = merge_boms([sbom, ai_bom], root=scan_root(target, image_name))
 
             # 규제 필드: 모아 둔 값을 규제 필드로 옮긴다. 형태는 spec 이 정한다 (properties, typed)
             merged = place_regulation_fields(merged, SPEC_BY_FORMAT[fmt][spec].form)

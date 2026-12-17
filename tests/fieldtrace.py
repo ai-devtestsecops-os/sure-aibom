@@ -82,7 +82,7 @@ def props_of(comp: dict) -> list[tuple]:
 class Tracker:
     def __init__(self) -> None:
         self.n = 0
-        self.facts = None            # 스캔이 메모리로 들고 가는 부가 기록 (facts.py). merge 가 받은 것을 둔다
+        self.facts = None            # SPDX 출력에만 나가는 값 (common/facts.py). merge 가 돌려준 것을 둔다
         self.attr: dict = {}         # 표지 → {자리: {값: {도구}}}, "doc" → 문서 자리
         self.raw: dict[str, dict] = {}
         self.followed: set[str] = set()                 # 받은 때부터 값마다 출처를 따라가는 문서의 도구 (병합 앞에서 고쳐지는 cdxgen 문서)
@@ -241,12 +241,11 @@ def traced_scan(argv: list[str]) -> tuple[dict, Tracker]:
         return run
 
     def merge_boms(docs, root=None, **k):
-        tracker.facts = k.get("facts")
         docs = [doc for doc in docs if doc is not None]
         followed = tracker.before_merge(docs)
-        out = real["merge_boms"](docs, root=root, **k)
+        out, tracker.facts = real["merge_boms"](docs, root=root, **k)
         tracker.after_merge(out, followed)
-        return out
+        return out, tracker.facts
 
     def staged(name, tool_of):
         return lambda doc, *a, **k: tracker.stage(doc, lambda: real[name](doc, *a, **k), tool_of)
@@ -374,7 +373,7 @@ def spdx_site_sources(doc: dict, tracker: Tracker) -> dict[str, set[tuple[str, s
     변환기(sure-aibom)다. 공급자·작성자·라이선스 요소는 그것을 가리키는 컴포넌트로, 관계는 종류마다 CycloneDX 의 관계·계보·라이선스
     값으로, 루트의 builtTime 은 syft 가 읽은 이미지 라벨로 잇는다."""
     from sure_aibom.engine.spdx import AVAILABILITY, EXTERNAL_REF_TYPE, HASH_ALGORITHM, PRESENCE, PURPOSE_BY_TYPE, convert_to_spdx
-    from sure_aibom.domain.facts import _normalize_time
+    from sure_aibom.engine.common.facts import _normalize_time
 
     clean = copy.deepcopy(doc)
     for c in clean.get("components") or []:

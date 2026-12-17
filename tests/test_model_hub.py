@@ -10,7 +10,6 @@ import pytest
 import sure_aibom.engine.common.hub as hub_api     # 이름 hub 는 아래의 Hub API 응답 fixture 가 쓴다
 from sure_aibom.engine.common.component import _hf_id_of, hub_model_id
 from sure_aibom.engine.model import _apply_model_info, _performance_metrics, enrich_hub_models
-from sure_aibom.domain.facts import Facts
 
 # 허브 조회는 시험마다 hub_api 모듈의 함수를 바꿔 끼운다 (model.py 가 그 모듈을 거쳐 부른다).
 
@@ -103,10 +102,9 @@ def test_running_twice_adds_nothing_new(hub):
 def test_hub_api_response_fills_the_empty_fields(hub, progress):
     """실제 응답: sha · author · cardData.license · arxiv 태그 · config · pipeline_tag · safetensors.total. 이미 있는 값(cdxgen 의 task ·
     modelArchitecture)은 그대로이고, model-index 가 없으니 성능 지표는 없으며, base_model 이 없으니 계보도 없다."""
-    facts = Facts()
-    comp = enrich_hub_models(doc_of(bert_component()), model_infos={HF_ID: hub}, facts=facts)[0]["components"][0]
+    comp = enrich_hub_models(doc_of(bert_component()), model_infos={HF_ID: hub})[0]["components"][0]
     assert progress == ["Enriching M-BOM (Hub API): 1 hub model"]
-    assert facts.times == {comp["bom-ref"]: {"releaseTime": "2024-02-19T11:06:12Z"}}     # lastModified 는 문서가 아니라 facts 에
+    assert {"name": "aibom-internal:spdx:releaseTime", "value": "2024-02-19T11:06:12Z"} in comp["properties"]   # lastModified 는 컴포넌트에 적어 둔다 (병합이 Facts 로 옮긴다)
     assert comp["version"] == "86b5e0934494bd15c9632b12f734a8a67f723594"
     assert comp["licenses"] == [{"license": {"id": "Apache-2.0"}}] and comp["supplier"] == {"name": "google-bert"}
     assert comp["externalReferences"] == [{"type": "distribution", "url": "https://huggingface.co/google-bert/bert-base-uncased"},

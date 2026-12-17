@@ -16,5 +16,5 @@
     form.py                    규제 필드
     spdx.py                    SPDX 변환
     validation.py              스키마 검증
-    common/                    위 파일들이 공유하는 상수와 함수
+    common/                    위 파일들이 공유하는 상수와 함수, 클래스
 """

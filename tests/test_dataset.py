@@ -21,7 +21,7 @@ from sure_aibom.engine.dataset import _missing_revisions, check_data_args, gener
 from sure_aibom.engine.merge import merge_boms
 from sure_aibom.engine.form import place_regulation_fields
 from sure_aibom.engine.validation import _validate_cdx
-from sure_aibom.domain.facts import Facts
+from sure_aibom.engine.common.facts import Facts, move_notes
 from sure_aibom.utils.exceptions import StopError
 
 # 허브 조회는 시험마다 hub 모듈의 함수를 바꿔 끼운다 (dataset.py 가 그 모듈을 거쳐 부른다).
@@ -109,8 +109,16 @@ def cdxgen_link(hf_id: str) -> dict:
             "evidence": {"occurrences": [{"location": "src/train.py#L8"}]}}
 
 
+def noted(doc: dict) -> Facts:
+    """문서의 컴포넌트에 적어 둔 역할과 시각을 Facts 로 모아 돌려준다 (병합이 하는 일). 문서는 그대로 둔다."""
+    facts = Facts()
+    for comp in doc["components"]:
+        move_notes(dict(comp), comp["bom-ref"], facts)
+    return facts
+
+
 def doc_of(*components: dict, root=("proj", "directory")) -> dict:
-    return merge_boms([{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": list(components)}], root=root)
+    return merge_boms([{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": list(components)}], root=root)[0]
 
 
 def dbom_lines(lines: list[str]) -> list[str]:
@@ -620,7 +628,7 @@ def cdxgen_bert() -> dict:
 def readme_doc() -> dict:
     doc = merge_boms([{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [cdxgen_bert(), cdxgen_bookcorpus()],
                   "dependencies": [{"ref": BERT_REF, "dependsOn": ["cdxgen:ai:dataset:huggingface:datasets-bookcorpus"]}]}],
-                root=("proj", "directory"))
+                root=("proj", "directory"))[0]
     assert next(c for c in doc["components"] if c["bom-ref"] == BERT_REF)["modelCard"]["modelParameters"]["datasets"] == [{"ref": "data:datasets/bookcorpus@"}]
     return doc
 
@@ -677,8 +685,8 @@ def test_readme_only_component_is_renamed_to_the_hub_id_and_refs_follow(tmp_path
     monkeypatch.setattr(hub, "hf_reachable", lambda: True)
     monkeypatch.setattr(hub, "fetch_dataset_info", lambda hf_id: bookcorpus_hub(imdb))
     logs.clear()
-    facts = Facts()
-    out = generate_dbom(readme_doc(), str(tmp_path), facts=facts)
+    out = generate_dbom(readme_doc(), str(tmp_path))
+    facts = noted(out)
     found = datasets(out)
     assert set(found) == {BOOK_CANON}
     assert facts.times == {BOOK_CANON: {"releaseTime": "2024-01-04T12:09:45Z"}} and not facts.roles   # cdxgen 이 이은 것이라 역할은 모른다
@@ -741,8 +749,8 @@ def test_hub_model_card_datasets_become_components_linked_from_the_model(tmp_pat
     info = model_info(["bookcorpus", IMDB], [{"name": "GLUE SST2", "type": "glue"}, {"name": "x", "type": "./eval.csv"}, {"name": "imdb", "type": IMDB}])
     monkeypatch.setattr(hub, "fetch_model_info", lambda hf_id: calls.append(hf_id) or copy.deepcopy(info))
     logs.clear()
-    facts = Facts()
-    out = generate_dbom(doc_of(hub_bert(), cdxgen_bookcorpus()), str(tmp_path), facts=facts)
+    out = generate_dbom(doc_of(hub_bert(), cdxgen_bookcorpus()), str(tmp_path))
+    facts = noted(out)
     glue = "pkg:huggingface/datasets/glue"
     assert calls == ["google-bert/bert-base-uncased"]
     assert facts.roles == {(BERT_REF, BOOK_HUB): {"training"}, (BERT_REF, IMDB_REF): {"training", "evaluation"}, (BERT_REF, glue): {"evaluation"}}
@@ -847,7 +855,7 @@ def local_model(root: Path, readme: str, entries=()) -> dict:
 def with_cdxgen_imdb(model: dict) -> dict:
     """모델과, 모델 카드의 datasets: 로 cdxgen 이 만든 stanfordnlp/imdb 컴포넌트·관계를 병합한 문서."""
     return merge_boms([{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [model, cdxgen_imdb()],
-                   "dependencies": [{"ref": model["bom-ref"], "dependsOn": [cdxgen_imdb()["bom-ref"]]}]}], root=("proj", "directory"))
+                   "dependencies": [{"ref": model["bom-ref"], "dependsOn": [cdxgen_imdb()["bom-ref"]]}]}], root=("proj", "directory"))[0]
 
 
 def test_owner_name_dataset_from_a_local_model_card_is_filled_and_gets_its_purl(tmp_path, online):
@@ -872,8 +880,8 @@ def test_local_model_card_datasets_become_components_linked_from_the_model(tmp_p
     model = local_model(tmp_path, TINY_CARD, [{"ref": cdxgen_imdb()["bom-ref"]}, {"type": "dataset", "name": "GLUE SST2"},
                                               {"type": "dataset", "name": "IMDB"}, {"type": "dataset", "name": "private eval"}])
     logs.clear()
-    facts = Facts()
-    out = generate_dbom(with_cdxgen_imdb(model), str(tmp_path), facts=facts)
+    out = generate_dbom(with_cdxgen_imdb(model), str(tmp_path))
+    facts = noted(out)
     glue = "pkg:huggingface/datasets/glue"
     found = datasets(out)
     assert set(found) == {IMDB_REF, glue, BOOK_HUB} and online == ["bookcorpus", "glue", IMDB]
@@ -1061,8 +1069,8 @@ def test_a_given_revision_is_looked_up_at_that_revision_and_becomes_the_version(
     monkeypatch.setattr(hub, "fetch_dataset_size", lambda hf_id: pytest.fail("최신이 아닌 리비전인데 /size 를 물었다"))
     monkeypatch.setattr(hub, "fetch_dataset_statistics", lambda *a, **k: pytest.fail("최신이 아닌 리비전인데 /statistics 를 물었다"))
     logs.clear()
-    facts = Facts()
-    out = generate_dbom(doc_of(), str(tmp_path), data_paths=["hf://datasets/stanfordnlp/imdb@94a9845c"], facts=facts)
+    out = generate_dbom(doc_of(), str(tmp_path), data_paths=["hf://datasets/stanfordnlp/imdb@94a9845c"])
+    facts = noted(out)
     comp = datasets(out)[IMDB_REF]
     assert comp["version"] == OLD_IMDB_SHA                                       # 짧은 해시를 줘도 허브가 돌려준 전체 해시
     assert calls == [(IMDB, "94a9845c"), (IMDB, None)]                          # 그 리비전으로 한 번, 최신인지 보려고 한 번
@@ -1199,8 +1207,12 @@ def test_directory_without_datasets_leaves_the_document_byte_identical(tmp_path,
 # -- form: 두 형태 --------------------------------------------------------------
 @pytest.fixture
 def discovered(tmp_path, online) -> dict:
+    """D-BOM 을 만든 문서에서 적어 둔 역할과 시각을 뺀 것. 규제 필드 단계는 병합 뒤에 돌고, 그 값은 병합이 가져간다."""
     root = project(tmp_path)
-    return generate_dbom(doc_of(), str(root), data_paths=data_of(root))
+    doc = generate_dbom(doc_of(), str(root), data_paths=data_of(root))
+    for comp in doc["components"]:
+        move_notes(comp, comp["bom-ref"], Facts())
+    return doc
 
 
 def test_properties_form_moves_facts_to_aibom_dataset_keys(discovered):
@@ -1437,8 +1449,8 @@ def test_owner_name_datasets_named_in_a_model_header_become_components(tmp_path,
             "evidence": {"occurrences": [{"location": "models/tiny.gguf"}]},
             "modelCard": {"modelParameters": {"datasets": [{"type": "dataset", "name": "acme/chat-sft", "contents": {"url": "acme/chat-sft"}},
                                                            {"type": "dataset", "name": "wikitext"}, {"type": "dataset", "name": "Acme Eval"}]}}}
-    facts = Facts()
-    out = generate_dbom(doc_of(gguf), str(tmp_path), facts=facts)
+    out = generate_dbom(doc_of(gguf), str(tmp_path))
+    facts = noted(out)
     model = next(c for c in out["components"] if c["type"] == "machine-learning-model")
     ref = "pkg:huggingface/datasets/acme/chat-sft"
     assert facts.roles == {(model["bom-ref"], ref): {"training"}}                       # general.datasets 는 학습 데이터셋

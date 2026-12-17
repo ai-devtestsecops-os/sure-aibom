@@ -1,4 +1,4 @@
-"""CycloneDX 문서들을 하나로 합친다.
+"""CycloneDX 문서들을 하나로 합치고, 컴포넌트에 적어 둔 SPDX 출력에만 나가는 값을 Facts 로 옮긴다 (common/facts.py).
 
     merge_boms     문서 병합
     summary_text   다 만든 BOM 의 수를 적은 글
@@ -11,7 +11,7 @@
 
 bom-ref 를 병합 키로 다시 매기면서 따라 바꾸는 것:
     dependencies[]                 ref 와 dependsOn
-    facts                          옛 bom-ref 로 적힌 기록 (역할, 시각)
+    Facts                          컴포넌트에 적어 둔 역할과 시각 (옛 bom-ref 로 옮겨 담은 뒤 새 bom-ref 로 바꾼다)
     모델 카드의 datasets[].ref     맞는 데이터셋 컴포넌트로 잇고, 같은 참조가 겹치면 하나만 남긴다
 
 루트 (metadata.component). root=(이름, 종류) 를 주면 만들고, 각 도구가 적은 metadata.component 는 버린다.
@@ -27,7 +27,7 @@ bom-ref 를 병합 키로 다시 매기면서 따라 바꾸는 것:
     source (+ revision)        externalReferences 의 vcs
     url, documentation         externalReferences 의 website, documentation
     base.name (+ base.digest)  pedigree.ancestors (베이스 이미지)
-    created                    facts 의 builtTime (CycloneDX 에는 자리가 없어 SPDX 출력에만 적힌다)
+    created                    Facts 의 builtTime (CycloneDX 에는 자리가 없어 SPDX 출력에만 적힌다)
 """
 from __future__ import annotations
 
@@ -35,9 +35,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Iterable
 
-from ..domain.facts import Facts
 from ..utils.counts import plural
 from .common.component import CDX_SPEC_VERSION, fill_missing, groups, identity
+from .common.facts import Facts, move_notes
 from .common.licenses import license_entry
 from .common.stage import stage
 
@@ -48,11 +48,12 @@ OCI = "org.opencontainers.image."           # OCI 가 미리 정한 라벨 키�
 _SPDX_OPERATOR = (" AND ", " OR ", " WITH ", "(")   # 있으면 라이선스 id 하나가 아니라 SPDX 식인 글자
 
 
-def merge_boms(docs: Iterable[dict | None], root: tuple[str, str] | None = None, facts: Facts | None = None) -> dict:
-    """문서들을 하나로 합쳐 돌려주고 단계 줄을 찍는다. None 인 문서는 빼고 합친다.
+def merge_boms(docs: Iterable[dict | None], root: tuple[str, str] | None = None) -> tuple[dict, Facts]:
+    """문서들을 하나로 합치고 단계 줄을 찍은 뒤 (합친 문서, Facts) 를 돌려준다. None 인 문서는 빼고 합친다.
         root    대상의 (이름, 종류). 주면 metadata.component 를 만든다
-        facts   주면 옛 bom-ref 로 적힌 기록을 새 bom-ref 로 옮기고, 이미지의 created 라벨을 builtTime 으로 적는다"""
+    Facts 에는 컴포넌트에 적어 둔 역할과 시각을 옮겨 담고 (그 프로퍼티는 합친 문서에 남기지 않는다), 이미지의 created 라벨을 루트의 builtTime 으로 적는다."""
     docs = [doc for doc in docs if doc is not None]
+    facts = Facts()
     components: dict[str, dict] = {}
     ref_map: dict[str, str] = {}          # 원래 bom-ref → 병합 키
     dependencies: dict[str, set[str]] = {}
@@ -71,6 +72,7 @@ def merge_boms(docs: Iterable[dict | None], root: tuple[str, str] | None = None,
             old_ref = comp.get("bom-ref")
             if old_ref:
                 ref_map[old_ref] = key
+            move_notes(comp, old_ref or key, facts)
             comp.pop("components", None)
             if key in components:
                 fill_missing(components[key], comp)
@@ -89,7 +91,7 @@ def merge_boms(docs: Iterable[dict | None], root: tuple[str, str] | None = None,
     for key, comp in components.items():
         comp["bom-ref"] = key
 
-    root_comp = _root_component(*root, labels=_image_labels(docs), facts=facts) if root is not None else None
+    root_comp = _root_component(*root, _image_labels(docs), facts) if root is not None else None
     root_key = root_comp["bom-ref"] if root_comp else None
     if root_key:
         for ref in producer_roots:            # 도구의 루트 행은 새 루트의 행이 된다 (컴포넌트이기도 하면 컴포넌트가 이긴다)
@@ -99,8 +101,7 @@ def merge_boms(docs: Iterable[dict | None], root: tuple[str, str] | None = None,
         """옛 bom-ref 를 병합 키로 바꾼다. 모르는 참조는 그대로다."""
         return ref_map.get(ref, ref)
 
-    if facts is not None:                 # 옛 bom-ref 로 적힌 기록을 새 bom-ref 로 옮긴다
-        facts.repoint_all(ref_map)
+    facts.repoint_all(ref_map)            # 옛 bom-ref 로 옮겨 담은 기록을 새 bom-ref 로 바꾼다
 
     # 컴포넌트 안에서 다른 컴포넌트를 가리키는 참조를 따라 바꾼다: modelCard.modelParameters.datasets[].ref (모델 → 데이터셋).
     # cdxgen 은 이 ref 를 데이터셋 컴포넌트의 bom-ref 가 아닌 purl 문자열로 써서 원본부터 끊겨 있다.
@@ -164,7 +165,7 @@ def merge_boms(docs: Iterable[dict | None], root: tuple[str, str] | None = None,
         "formulation": formulation,
     }
     stage("Merging BOMs", _merge_text(merged))
-    return merged
+    return merged, facts
 
 
 def _merge_text(doc: dict) -> str:
@@ -205,16 +206,15 @@ def _walk_components(components: Iterable[dict]):
         yield from _walk_components(c.get("components") or [])
 
 
-def _root_component(name: str, kind: str, labels: dict[str, str] | None = None, facts: Facts | None = None) -> dict:
+def _root_component(name: str, kind: str, labels: dict[str, str], facts: Facts) -> dict:
     """대상의 루트 컴포넌트(metadata.component)를 만든다. bom-ref 는 이름과 종류로만 정해, 같은 대상이면 늘 같다 (라벨의 version 은 넣지 않는다).
         labels   이미지의 OCI 라벨 (키 → 값)
-        facts    주면 created 라벨을 루트의 builtTime 으로 적는다"""
+        facts    created 라벨을 루트의 builtTime 으로 적을 곳"""
     comp = {"type": ROOT_TYPE_BY_KIND.get(kind, "application"), "name": name}
     comp["bom-ref"] = identity(comp)
     if labels:
         _apply_image_labels(comp, labels)
-        if facts is not None:
-            facts.set_time(comp["bom-ref"], "builtTime", labels.get(OCI + "created"))
+        facts.set_time(comp["bom-ref"], "builtTime", labels.get(OCI + "created"))
     return comp
 
 

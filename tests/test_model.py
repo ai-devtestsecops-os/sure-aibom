@@ -104,7 +104,7 @@ def model_component(*locations: str, **extra) -> dict:
 
 
 def doc_of(*components: dict) -> dict:
-    return merge_boms([{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": list(components)}], root=("proj", "directory"))
+    return merge_boms([{"bomFormat": "CycloneDX", "specVersion": "1.7", "components": list(components)}], root=("proj", "directory"))[0]
 
 
 def internal(comp: dict) -> dict[str, str]:

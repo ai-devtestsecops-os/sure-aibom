@@ -45,11 +45,11 @@ import re
 import uuid
 from urllib.parse import quote
 
-from ..domain.facts import Facts
 from ..domain.formats import SPEC_BY_FORMAT
 from ..utils.counts import plural
 from ..utils.log import detail
 from .common.component import MODEL_TYPE, identity, is_dataset
+from .common.facts import RELATIONSHIP_BY_ROLE, Facts
 from .common.stage import stage
 
 SPEC_VERSION = "3.0.1"                                               # 문서에 적는 SPDX 버전 (spec 이 v0.6 이어도 같다)
@@ -580,19 +580,16 @@ class _Converter:
         self._dataset_roles()
 
     def _dataset_roles(self) -> None:
-        """facts.roles 를 모델 → 데이터셋 관계로 만든다. dependsOn 은 그대로 둔다.
-            training     trainedOn
-            evaluation   testedOn"""
-        by_type: dict[str, dict[str, list[str]]] = {"trainedOn": {}, "testedOn": {}}
+        """facts.roles 를 모델 → 데이터셋 관계로 만든다 (training 은 trainedOn, evaluation 은 testedOn). dependsOn 은 그대로 둔다."""
+        by_type: dict[str, dict[str, list[str]]] = {rel_type: {} for rel_type in RELATIONSHIP_BY_ROLE.values()}
         for (model_ref, dataset_ref), roles in (self.facts.roles if self.facts else {}).items():
             frm, to = self.ref.get(model_ref), self.ref.get(dataset_ref)
             if not frm or not to:
                 detail(f"[spdx] dataset role of unknown element skipped: {model_ref} -> {dataset_ref}")
                 continue
-            if "training" in roles:
-                by_type["trainedOn"].setdefault(frm, []).append(to)
-            if "evaluation" in roles:
-                by_type["testedOn"].setdefault(frm, []).append(to)
+            for role, rel_type in RELATIONSHIP_BY_ROLE.items():
+                if role in roles:
+                    by_type[rel_type].setdefault(frm, []).append(to)
         for rel_type, rows in by_type.items():
             for frm, targets in rows.items():
                 self._rel(rel_type, frm, list(dict.fromkeys(targets)))
