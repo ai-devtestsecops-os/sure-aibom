@@ -8,18 +8,20 @@
 형식에 없는 spec, 없는 대상, 틀린 --data, syft·cdxgen 둘 다 실패, BOM 을 쓰지 못함이 그 경우다.
 
 돌려주는 Result:
-    OK      BOM 을 빠짐없이 썼다. message 는 요약 글이다 (Wrote ...)
-    ERROR   StopError 로 멈췄다. errors 는 그 이유다
-            BOM 은 썼지만 실패한 단계가 있다 (syft, 이미지 받기, 이미지 풀기, cdxgen). message 는 요약 글이고, errors 는 실패한 단계다
+    OK           BOM 을 빠짐없이 썼다. message 는 요약 글이다 (Wrote ...)
+    ERROR        StopError 로 멈췄다. errors 는 그 이유다
+                 BOM 은 썼지만 실패한 단계가 있다 (syft, 이미지 받기, 이미지 풀기, cdxgen). message 는 요약 글이고, errors 는 실패한 단계다
+    UNEXPECTED   예상하지 못한 예외가 났다. errors 는 그 종류와 글이고, trace 는 traceback 이다
 """
 from __future__ import annotations
 
 import tempfile
+import traceback
 from pathlib import Path
 
 from ..domain.facts import Facts
 from ..domain.formats import SPEC_BY_FORMAT
-from ..domain.result import ERROR, OK, Result
+from ..domain.result import ERROR, OK, UNEXPECTED, Result
 from ..engine.ai_service import discover_services
 from ..engine.cdxgen import empty_bom, generate_mbom
 from ..engine.container_tools import pull_image
@@ -103,12 +105,15 @@ def scan(target: str, data: list[str], fmt: str, spec: str | None, output: str |
 
             # BOM 쓰기: 파일에 쓰지 못하면 StopError 다
             write_json(out_doc, output)
+
+        # 결과: message 는 요약 글이다. 실패한 단계가 있으면 불완전한 BOM 이라는 이유를 errors 에 담아 ERROR 로 돌려준다
+        summary = f"Wrote {output or 'stdout'} ({summary_text(merged)})"
+        if failed:
+            return Result(ERROR, summary, [f"{' and '.join(failed)} failed, so the BOM is incomplete"])
+        return Result(OK, summary)
     except StopError as e:
         # StopError: 그 이유를 errors 에 담아 ERROR 로 돌려준다
         return Result(ERROR, errors=e.reasons)
-
-    # 결과: message 는 요약 글이다. 실패한 단계가 있으면 불완전한 BOM 이라는 이유를 errors 에 담아 ERROR 로 돌려준다
-    summary = f"Wrote {output or 'stdout'} ({summary_text(merged)})"
-    if failed:
-        return Result(ERROR, summary, [f"{' and '.join(failed)} failed, so the BOM is incomplete"])
-    return Result(OK, summary)
+    except Exception as e:
+        # 예상하지 못한 오류: 오류의 종류와 글을 errors 에, traceback 을 trace 에 담아 UNEXPECTED 로 돌려준다
+        return Result(UNEXPECTED, errors=[f"unexpected error: {type(e).__name__}: {e}"], trace=traceback.format_exc())

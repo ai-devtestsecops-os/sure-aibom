@@ -12,7 +12,7 @@ import sys
 from . import NAME, __version__
 from .controller.scan_controller import cmd_scan
 from .controller.validate_controller import cmd_validate
-from .domain.exit_codes import EXIT_INVALID, EXIT_TOOL
+from .domain.exit_codes import EXIT_INVALID, EXIT_TOOL, EXIT_UNEXPECTED
 from .domain.formats import FORMATS, SPECS
 
 
@@ -72,7 +72,7 @@ Examples:
   sure-aibom validate bom.spdx.json --spec v0.6                           AI-BOM v0.6 (SPDX) 스키마로 검증
 
 Exit codes:
-  0  성공        {EXIT_TOOL}  실행 오류        {EXIT_INVALID}  스키마 불일치
+  0  성공        {EXIT_UNEXPECTED}  예상하지 못한 오류        {EXIT_TOOL}  실행 오류        {EXIT_INVALID}  스키마 불일치
 """
 
 

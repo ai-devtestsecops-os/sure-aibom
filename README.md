@@ -104,8 +104,10 @@ Examples:
   sure-aibom validate bom.spdx.json --spec v0.6                           AI-BOM v0.6 (SPDX) 스키마로 검증
 
 Exit codes:
-  0  성공        2  실행 오류        3  스키마 불일치
+  0  성공        1  예상하지 못한 오류        2  실행 오류        3  스키마 불일치
 ```
+
+예상하지 못한 오류는 한 줄로 찍는다 (`[sure-aibom] error: unexpected error: ...`). 환경 변수 `SURE_AIBOM_DEBUG=1` 을 주면 그 아래에 traceback 도 찍는다.
 
 ## 출처
 

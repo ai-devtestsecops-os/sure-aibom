@@ -9,6 +9,7 @@ import sure_aibom.engine.common.hub as hub
 import sure_aibom.engine.cdxgen as cdxgen_engine
 import sure_aibom.engine.syft as syft_engine
 import sure_aibom.service.scan_service as scan_service
+import sure_aibom.service.validate_service as validate_service
 from sure_aibom import NAME, __version__
 from sure_aibom.cli import HELP, build_parser, main
 from sure_aibom.engine.common.component import groups
@@ -201,3 +202,32 @@ def test_scan_expands_a_leading_tilde_in_the_target_data_and_output_paths(tmp_pa
     assert err[-1].startswith(f"[sure-aibom] Wrote {home / 'out' / 'bom.json'} (")
     assert "data" in [c["name"] for c in json.loads((home / "out" / "bom.json").read_text(encoding="utf-8"))["components"]]
     assert not (cwd / "~").exists()
+
+
+def _boom(*args, **kwargs):
+    raise KeyError("bom-ref")
+
+
+@pytest.mark.parametrize("argv, module, name", [
+    (["scan", "./project"], scan_service, "resolve_spec"),
+    (["validate", "bom.json"], validate_service, "read_json"),
+])
+def test_an_unexpected_exception_is_one_error_line_and_exits_1(argv, module, name, monkeypatch, capsys):
+    """service 함수 안에서 예상하지 못한 예외가 나면 traceback 대신 오류 줄 한 줄을 찍고 1 로 끝낸다."""
+    monkeypatch.setattr(module, name, _boom)
+    monkeypatch.delenv("SURE_AIBOM_DEBUG", raising=False)
+    assert main(argv) == 1
+    captured = capsys.readouterr()
+    assert captured.err == "[sure-aibom] error: unexpected error: KeyError: 'bom-ref'\n"
+    assert captured.out == ""
+
+
+def test_sure_aibom_debug_adds_the_traceback_below_the_error_line(monkeypatch, capsys):
+    """환경 변수 SURE_AIBOM_DEBUG 가 있으면 오류 줄 아래에 traceback 도 찍는다. 종료 코드는 같다."""
+    monkeypatch.setattr(scan_service, "resolve_spec", _boom)
+    monkeypatch.setenv("SURE_AIBOM_DEBUG", "1")
+    assert main(["scan", "./project"]) == 1
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[0] == "[sure-aibom] error: unexpected error: KeyError: 'bom-ref'"
+    assert lines[1] == "Traceback (most recent call last):"
+    assert lines[-1] == "KeyError: 'bom-ref'"
