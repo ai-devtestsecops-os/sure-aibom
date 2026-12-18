@@ -106,8 +106,8 @@ def scan(target: str, data: list[str], fmt: str, spec: str | None, output: str |
         # 결과: message 는 요약 글이다. 실패한 단계가 있으면 불완전한 BOM 이라는 이유를 errors 에 담아 ERROR 로 돌려준다
         summary = f"Wrote {output or 'stdout'} ({summary_text(merged)})"
         if failed:
-            return Result(ERROR, summary, [f"{' and '.join(failed)} failed, so the BOM is incomplete"])
-        return Result(OK, summary)
+            return Result(ERROR, message=summary, errors=[f"{' and '.join(failed)} failed, so the BOM is incomplete"])
+        return Result(OK, message=summary)
     except StopError as e:
         # StopError: 그 이유를 errors 에 담아 ERROR 로 돌려준다
         return Result(ERROR, errors=e.reasons)

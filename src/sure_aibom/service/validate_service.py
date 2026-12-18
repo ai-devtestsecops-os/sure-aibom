@@ -35,7 +35,7 @@ def validate(path: str, spec: str | None) -> Result:
         fmt = detect_format(doc, path)
 
         # spec 고르기: 주지 않았으면 그 형식의 기본 spec 을 쓴다. 준 spec 이 그 형식의 것이 아니면 StopError 다
-        spec = resolve_spec(fmt, spec, also=f", and {path} is a {fmt} document")
+        spec = resolve_spec(fmt, spec, path)
 
         # 스키마 검증: 문서가 스키마에 맞는지 본다
         valid = validate_doc(doc, fmt, spec)
@@ -43,8 +43,8 @@ def validate(path: str, spec: str | None) -> Result:
         # 결과: message 는 결과 글이다. 스키마에 어긋나면 INVALID 로 돌려준다
         name = f"{SPEC_BY_FORMAT[fmt][spec].name} schema"
         if not valid:
-            return Result(INVALID, f"Invalid against the {name}: {path}")
-        return Result(OK, f"Valid against the {name}: {path}")
+            return Result(INVALID, message=f"Invalid against the {name}: {path}")
+        return Result(OK, message=f"Valid against the {name}: {path}")
     except StopError as e:
         # StopError: 그 이유를 errors 에 담아 ERROR 로 돌려준다
         return Result(ERROR, errors=e.reasons)
