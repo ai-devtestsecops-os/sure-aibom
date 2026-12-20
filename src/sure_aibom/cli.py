@@ -1,7 +1,9 @@
-"""sure-aibom 진입점. 인자를 등록하고 명령에 맞는 명령 핸들러로 넘긴다. 사용법은 README 또는 `sure-aibom --help`.
+"""명령줄의 명령과 옵션을 정한다. 사용할 수 있는 명령과 옵션을 정의하고, 입력된 명령을 그 명령을 맡는 함수(핸들러)에 연결한다.
+사용법은 README 또는 `sure-aibom --help`.
 
-명령 핸들러는 controller/ 에, 단계 순서는 service/ 에 명령마다 파일 하나씩 있다. 파일마다 함수가 하나이고(cmd_scan, scan 등),
-핸들러는 service 의 그 함수를 한 번 부른다."""
+    build_parser   명령과 옵션 등록
+    main           명령에 맞는 핸들러 부르기
+"""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +12,7 @@ import sys
 from . import NAME, __version__
 from .controller.scan_controller import cmd_scan
 from .controller.validate_controller import cmd_validate
-from .domain.exit_codes import EXIT_INVALID, EXIT_TOOL
+from .domain.exit_codes import EXIT_INVALID, EXIT_TOOL, EXIT_UNEXPECTED
 from .domain.formats import FORMATS, SPECS
 
 
@@ -70,7 +72,7 @@ Examples:
   sure-aibom validate bom.spdx.json --spec v0.6                           AI-BOM v0.6 (SPDX) 스키마로 검증
 
 Exit codes:
-  0  성공        {EXIT_TOOL}  실행 오류        {EXIT_INVALID}  스키마 불일치
+  0  성공        {EXIT_UNEXPECTED}  예상하지 못한 오류        {EXIT_TOOL}  실행 오류        {EXIT_INVALID}  스키마 불일치
 """
 
 
@@ -78,14 +80,17 @@ class _Help(argparse.Action):
     """-h, --help: argparse 가 만드는 도움말 대신 HELP 한 장을 찍는다."""
 
     def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS, help=None):
+        """값을 받지 않는 옵션으로 등록한다."""
         super().__init__(option_strings=option_strings, dest=dest, default=default, nargs=0, help=help)
 
     def __call__(self, parser, namespace, values, option_string=None):
+        """HELP 를 표준출력에 찍고 끝낸다."""
         sys.stdout.write(HELP)
         parser.exit()
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """명령(scan, validate)과 옵션을 등록한 파서를 돌려준다."""
     p = argparse.ArgumentParser(prog="sure-aibom", usage="sure-aibom <command> [options]", add_help=False, allow_abbrev=False)
     p.add_argument("-h", "--help", action=_Help)
     p.add_argument("--version", action="version", version=f"{NAME} {__version__}")
@@ -111,6 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """인자를 읽어 명령에 맞는 핸들러를 부르고, 그 종료 코드를 돌려준다. 명령 없이 실행하면 도움말을 찍는다."""
     args = build_parser().parse_args(argv)
     if not hasattr(args, "func"):                      # 명령 없이 실행하면 도움말
         sys.stdout.write(HELP)

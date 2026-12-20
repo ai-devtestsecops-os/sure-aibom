@@ -1,8 +1,8 @@
-"""명령마다의 단계 순서. 명령마다 파일 하나, 함수 하나다 (scan, validate). controller 가 부른다.
-engine 함수를 어떤 순서로 부르고, 단계 줄을 찍고, BOM 파일을 읽고 쓰고 (utils/json_file.py), 실패를 모아 돌려주는 것만 맡는다.
-판단과 처리는 engine 에 둔다. 문서 안을 들여다보지 않고, 단계의 결과(report)는 engine 이 만든 글을 받아 찍거나 다음 단계에 넘기기만 한다.
-명령줄 인자를 받지 않는다. engine, domain, utils 를 가져다 쓴다.
+"""명령 하나의 처리 흐름을 제어한다.
+작업의 실행 순서와 중단 조건, 반환할 결과를 정한다. 작업 자체는 수행하지 않는다.
+service 파일 하나에는 service 함수 하나만 둔다. 모든 service 함수는 같은 Result 를 반환한다 (domain/result.py).
+처리를 중단해야 하는 오류는 발견한 곳에서 StopError 로 던지고, service 함수에서만 받는다 (utils/exceptions.py).
 
-    scan_service.py       scan 의 단계 순서
-    validate_service.py   validate 의 흐름
+    scan_service.py       scan 의 처리 흐름
+    validate_service.py   validate 의 처리 흐름
 """

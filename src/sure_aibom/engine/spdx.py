@@ -1,39 +1,41 @@
-"""sure-aibom 이 만든 CycloneDX 문서(AI-BOM v0.6 형)를 SPDX 3.0.1 JSON-LD 로 바꾼다. 파이프라인 맨 끝, 출력 직전에 돈다.
+"""CycloneDX 문서를 SPDX 3.0.1 JSON-LD 로 바꾼다.
 
-값은 CycloneDX 로 다 만들고(병합, 보강, 규제 필드) 마지막에 모양만 바꾼다. 그래서 두 형식의 값이 어긋나지 않는다.
-입력은 규제 필드를 v0.6 정규 필드로 넣은 문서(form "typed")다. 구조가 있는 쪽에서 옮기는 것이 쉽기 때문이다.
+    convert_to_spdx   SPDX 변환
+
+입력은 규제 필드를 정규 필드로 넣은 CycloneDX 문서다 (form "typed"). 값은 바꾸지 않고 모양만 바꾼다.
 
 spec
-    "3.0.1"  공식 SPDX 3.0.1 스키마에 맞는 문서. SPDX 에 자리가 있는 값은 그 자리에 적고(ai_hyperparameter, dataset_datasetSize …),
-             자리가 없는 값은 SPDX 3.0.1 의 Extension 프로파일에 든 CdxPropertiesExtension 에 CycloneDX 경로를 이름으로 담는다.
-    "v0.6"   AI-BOM v0.6 (SPDX) 스키마에 맞는 문서. 위에 더해 v0.6 이 더한 aibom_* 속성을 쓴다 (aibom_parameterCount, aibom_statistics …).
+    "3.0.1"   공식 SPDX 3.0.1 스키마에 맞는 문서. SPDX 에 자리가 있는 값은 그 자리에 적고 (ai_hyperparameter, dataset_datasetSize …),
+              자리가 없는 값은 Extension 프로파일의 CdxPropertiesExtension 에 담는다
+    "v0.6"    AI-BOM v0.6 (SPDX) 스키마에 맞는 문서. 위에 더해 v0.6 이 더한 aibom_* 속성을 쓴다 (aibom_parameterCount, aibom_statistics …)
 
 클래스
-    패키지(library, application, operating-system …)  software_Package (software_primaryPurpose 는 CycloneDX type 에서)
-    모델(machine-learning-model)                       ai_AIPackage
-    데이터셋(type=data, data[] 에 dataset 항목)          dataset_DatasetPackage. dataset_datasetType 이 필수라 modality 가 없으면 noAssertion
-    파일(file)                                          software_File
-    서비스(services[])                                  software_Package (SPDX 에 서비스 클래스가 없다. primaryPurpose other, comment 에 service)
-    루트(metadata.component)                            software_Package. SpdxDocument.rootElement 가 가리킨다
-    pedigree 의 조상·변형                                같은 규칙으로 요소를 만든다 (문서에 같은 컴포넌트가 있으면 그것을 가리킨다)
+    패키지 (library, application, operating-system …)   software_Package. software_primaryPurpose 는 CycloneDX type 에서 온다
+    모델 (machine-learning-model)                        ai_AIPackage
+    데이터셋 (type=data, data[] 에 dataset 항목)          dataset_DatasetPackage. dataset_datasetType 이 필수라 modality 가 없으면 noAssertion
+    파일 (file)                                          software_File
+    서비스 (services[])                                  software_Package. SPDX 에 서비스 클래스가 없다 (primaryPurpose other, comment 에 service)
+    루트 (metadata.component)                            software_Package. SpdxDocument.rootElement 가 가리킨다
+    pedigree 의 조상·변형                                 같은 규칙으로 만든 요소. 문서에 같은 컴포넌트가 있으면 그것을 가리킨다
 
 관계 (Relationship)
-    dependencies[]                       dependsOn. 모델 카드의 datasets ref 도 모델 → 데이터셋 dependsOn 에 더한다.
-    facts.roles                          모델 → 데이터셋 trainedOn(모델 카드 datasets, GGUF general.datasets) · testedOn(model-index).
-                                         CycloneDX 는 dependsOn 뿐이라 구분이 없고, dependsOn 은 그대로 둔 채 더한다
-    pedigree.ancestors / variants / descendants   descendantOf / hasVariant / ancestorOf. pedigree.notes 는 그 관계의 comment
-    licenses                             hasDeclaredLicense (acknowledgement 가 concluded 면 hasConcludedLicense) → simplelicensing_LicenseExpression 요소.
-                                         SPDX id 와 식은 그대로, 이름뿐인 라이선스는 LicenseRef-<이름> 과 customIdToUri(url)
+    dependencies[]                                 dependsOn. 모델 카드의 datasets ref 도 모델 → 데이터셋 dependsOn 에 더한다
+    facts.roles                                    모델 → 데이터셋 trainedOn (모델 카드 datasets, GGUF general.datasets), testedOn (model-index).
+                                                   CycloneDX 는 dependsOn 뿐이라 구분이 없고, dependsOn 은 그대로 둔 채 더한다
+    pedigree.ancestors / variants / descendants    descendantOf / hasVariant / ancestorOf. pedigree.notes 는 그 관계의 comment
+    licenses                                       hasDeclaredLicense (acknowledgement 가 concluded 면 hasConcludedLicense) → simplelicensing_LicenseExpression 요소.
+                                                   SPDX id 와 식은 그대로, 이름뿐인 라이선스는 LicenseRef-<이름> 과 customIdToUri(url)
 
-자리가 없는 값     CdxPropertiesExtension 에 담는다 (값은 문자열). 항목 이름은 두 가지다.
-                   - v0.6 이 정의한 필드(3.0.1 에서 aibom_* 로 못 가는 값): 문서의 properties 키 그대로 (aibom:model:parameterCount,
-                     aibom:dataset:statistics:<i>:type …). CycloneDX 1.7 출력의 properties 와 같은 이름이라 두 형식을 같은 키로 읽는다
-                   - 그 밖의 값(bom-ref, group, tags, evidence, 로컬 데이터의 data[].name, 신뢰구간 …): CycloneDX 의 JSON 경로(배열 번호 없이)
-작성 주체          CreationInfo.createdBy 가 필수라 sure-aibom 자신을 SoftwareAgent 로 적는다. metadata.tools 는 Tool 요소로 createdUsing 에.
-부가 기록(facts)   CycloneDX 에 자리가 없어 수집 단계가 메모리로만 들고 온 값 (facts.py). 위의 학습·평가 관계와 요소의
-                   builtTime(이미지 created 라벨)·releaseTime(허브 lastModified). CycloneDX 출력에는 없다. 주지 않으면 그냥 뺀다
-식별자             문서 네임스페이스는 serialNumber(urn:uuid:…), 요소 id 는 "<네임스페이스>#<bom-ref>" (IRI 에 못 쓰는 글자만 퍼센트 인코딩).
-                   그래서 같은 CycloneDX 문서를 두 번 바꾸면 같은 SPDX 가 나온다.
+그 밖의 규칙
+    자리가 없는 값   CdxPropertiesExtension 에 담는다 (값은 문자열). 항목 이름은 두 가지다
+                     - v0.6 이 정의한 필드 (3.0.1 에서 aibom_* 로 못 가는 값): 문서의 properties 키 그대로 (aibom:model:parameterCount,
+                       aibom:dataset:statistics:<i>:type …). CycloneDX 1.7 출력의 properties 와 같은 이름이라 두 형식을 같은 키로 읽는다
+                     - 그 밖의 값 (bom-ref, group, tags, evidence, 로컬 데이터의 data[].name, 신뢰구간 …): CycloneDX 의 JSON 경로 (배열 번호 없이)
+    작성 주체        CreationInfo.createdBy 가 필수라 sure-aibom 자신을 SoftwareAgent 로 적는다. metadata.tools 는 Tool 요소로 createdUsing 에 적는다
+    facts            CycloneDX 에 자리가 없는 값. 위의 trainedOn·testedOn 관계와 요소의 builtTime (이미지의 created 라벨), releaseTime (허브의 lastModified).
+                     주지 않으면 뺀다
+    식별자           문서 네임스페이스는 serialNumber (urn:uuid:…), 요소 id 는 "<네임스페이스>#<bom-ref>" (IRI 에 못 쓰는 글자만 퍼센트 인코딩).
+                     그래서 같은 CycloneDX 문서를 두 번 바꾸면 같은 SPDX 가 나온다
 """
 from __future__ import annotations
 
@@ -43,16 +45,16 @@ import re
 import uuid
 from urllib.parse import quote
 
-from ..domain.components import is_dataset
-from ..domain.facts import Facts
 from ..domain.formats import SPEC_BY_FORMAT
 from ..utils.counts import plural
 from ..utils.log import detail
-from .common.component import MODEL_TYPE, identity
+from .common.component import MODEL_TYPE, identity, is_dataset
+from .common.facts import RELATIONSHIP_BY_ROLE, Facts
+from .common.stage import stage
 
-SPEC_VERSION = "3.0.1"
-CONTEXT = "https://spdx.org/rdf/3.0.1/spdx-context.jsonld"
-PROFILES = ["core", "software", "ai", "dataset", "simpleLicensing", "extension"]
+SPEC_VERSION = "3.0.1"                                               # 문서에 적는 SPDX 버전 (spec 이 v0.6 이어도 같다)
+CONTEXT = "https://spdx.org/rdf/3.0.1/spdx-context.jsonld"           # 문서의 @context
+PROFILES = ["core", "software", "ai", "dataset", "simpleLicensing", "extension"]   # SpdxDocument.profileConformance
 
 # CycloneDX component.type → software_primaryPurpose
 PURPOSE_BY_TYPE = {
@@ -60,6 +62,7 @@ PURPOSE_BY_TYPE = {
     "operating-system": "operatingSystem", "device": "device", "device-driver": "deviceDriver", "firmware": "firmware", "file": "file",
     "machine-learning-model": "model", "data": "data", "cryptographic-asset": "other",
 }
+# CycloneDX hashes[].alg → Hash.algorithm. 없는 것은 other 에 원래 이름을 comment 로
 HASH_ALGORITHM = {
     "MD5": "md5", "SHA-1": "sha1", "SHA-256": "sha256", "SHA-384": "sha384", "SHA-512": "sha512",
     "SHA3-256": "sha3_256", "SHA3-384": "sha3_384", "SHA3-512": "sha3_512",
@@ -82,22 +85,27 @@ EXTERNAL_REF_TYPE = {
     "rfc-9116": "securityPolicy", "export-control-assessment": "exportControlAssessment", "privacy-assessment": "privacyAssessment",
     "funding": "funding", "eol-notice": "eolNotice", "citation": "other", "other": "other",
 }
-AVAILABILITY = {"direct-download": "directDownload", "scraping-script": "scrapingScript"}       # 나머지 값은 두 형식이 같다
+AVAILABILITY = {"direct-download": "directDownload", "scraping-script": "scrapingScript"}       # data[].contents.availability → dataset_datasetAvailability. 나머지 값은 두 형식이 같다
+# dataset_datasetType 에 쓸 수 있는 값. 없는 modality 는 other
 DATASET_TYPES = frozenset({"audio", "categorical", "graph", "image", "noAssertion", "numeric", "other", "sensor", "structured",
                            "syntactic", "text", "timeseries", "timestamp", "video"})
-PRESENCE = {"yes": "yes", "no": "no", "unknown": "noAssertion"}
+PRESENCE = {"yes": "yes", "no": "no", "unknown": "noAssertion"}       # sensitivePersonalInformation → ai_useSensitivePersonalInformation
 SAFE = ":/@!$&'()*+,;="                  # IRI 조각(fragment)에 그대로 둘 수 있는 글자. 나머지(공백, %, ?, # …)는 퍼센트 인코딩
 
 
-def convert_spdx(doc: dict, spec: str = SPEC_VERSION, facts: Facts | None = None) -> dict:
-    """CycloneDX 문서를 SPDX 3.0.1 JSON-LD 로 바꿔 돌려준다 (입력은 그대로 둔다). facts 는 수집 단계의 메모리 부가 기록."""
+def convert_to_spdx(doc: dict, spec: str = SPEC_VERSION, facts: Facts | None = None) -> dict:
+    """CycloneDX 문서를 SPDX 3.0.1 JSON-LD 로 바꿔 돌려주고 단계 줄을 찍는다. 입력은 그대로 둔다.
+        spec    "3.0.1" 또는 "v0.6". 다른 값이면 ValueError 다
+        facts   CycloneDX 에 자리가 없는 값 (데이터셋의 역할, 시각). 주지 않으면 뺀다"""
     if spec not in SPEC_BY_FORMAT["spdx"]:
         raise ValueError(f"spec 은 {tuple(SPEC_BY_FORMAT['spdx'])} 중 하나여야 한다: {spec!r}")
-    return _Converter(doc, spec, facts).run()
+    out = _Converter(doc, spec, facts).run()
+    stage(f"Converting to {SPEC_BY_FORMAT['spdx'][spec].name}", _spdx_text(out))
+    return out
 
 
-def spdx_text(doc: dict) -> str:
-    """단계 줄에 적을 SPDX 변환의 결과. convert_spdx 가 돌려준 문서의 요소 수와 관계 수다. "24 elements, 31 relationships"."""
+def _spdx_text(doc: dict) -> str:
+    """단계 줄에 적을 글을 돌려준다. 바꾼 문서의 요소 수와 관계 수다 (24 elements, 31 relationships)."""
     graph = doc["@graph"]
     elements = sum(1 for e in graph if e["type"] not in ("CreationInfo", "Relationship"))
     relationships = sum(1 for e in graph if e["type"] == "Relationship")
@@ -105,20 +113,23 @@ def spdx_text(doc: dict) -> str:
 
 
 class _Converter:
+    """CycloneDX 문서 하나를 SPDX 문서로 바꾼다. run 이 문서를 돌려준다."""
     def __init__(self, doc: dict, spec: str, facts: Facts | None = None) -> None:
+        """바꿀 문서와 spec, facts 를 받아 둔다."""
         self.doc = doc
         self.facts = facts
-        self.v06 = spec == "v0.6"
-        self.ns = doc.get("serialNumber") or f"urn:uuid:{uuid.uuid4()}"
-        self.ci = f"{self.ns}#creationinfo"
+        self.v06 = spec == "v0.6"                            # aibom_* 속성을 쓰는가
+        self.ns = doc.get("serialNumber") or f"urn:uuid:{uuid.uuid4()}"   # 문서 네임스페이스
+        self.ci = f"{self.ns}#creationinfo"                  # CreationInfo 의 id
         self.elements: list[dict] = []                      # 요소 (문서 순서대로)
-        self.relationships: list[dict] = []
+        self.relationships: list[dict] = []                 # 관계
         self.ref: dict[str, str] = {}                        # bom-ref(또는 병합 키) → spdxId
         self.extra_deps: dict[str, list[str]] = {}           # 모델 카드의 datasets ref → dependsOn 에 더할 것
-        self.by_id: set[str] = set()
+        self.by_id: set[str] = set()                         # 문서에 넣은 요소의 spdxId
 
     # ── 문서 ────────────────────────────────────────────────────────────────
     def run(self) -> dict:
+        """SPDX 문서를 만들어 돌려준다 (@context 와, CreationInfo·SpdxDocument·요소·관계가 든 @graph)."""
         meta = self.doc.get("metadata") or {}
         tools = ((meta.get("tools") or {}).get("components") if isinstance(meta.get("tools"), dict) else meta.get("tools")) or []
         agent = self._element({"type": "SoftwareAgent", "spdxId": f"{self.ns}#agent/sure-aibom", "creationInfo": self.ci, "name": "sure-aibom"})
@@ -155,16 +166,18 @@ class _Converter:
 
     # ── 요소 ────────────────────────────────────────────────────────────────
     def _id(self, local: str) -> str:
+        """bom-ref 같은 이름으로 요소의 spdxId 를 만든다 ("<네임스페이스>#<이름>")."""
         return f"{self.ns}#{quote(local, safe=SAFE)}"
 
     def _element(self, element: dict) -> str:
-        """요소를 문서에 넣고 id 를 돌려준다. 같은 id 는 한 번만."""
+        """요소를 문서에 넣고 그 spdxId 를 돌려준다. 같은 id 는 한 번만 넣는다."""
         if element["spdxId"] not in self.by_id:
             self.by_id.add(element["spdxId"])
             self.elements.append(element)
         return element["spdxId"]
 
     def _tool(self, tool: dict) -> str:
+        """metadata.tools 의 도구 하나를 Tool 요소로 넣고 그 spdxId 를 돌려준다."""
         local = f"tool/{tool['name']}" + (f"@{tool['version']}" if tool.get("version") else "")
         el = {"type": "Tool", "spdxId": self._id(local), "creationInfo": self.ci, "name": tool["name"]}
         if tool.get("version"):
@@ -174,7 +187,7 @@ class _Converter:
         return self._element(el)
 
     def _component(self, comp: dict) -> str:
-        """컴포넌트(루트, 조상 포함) → 요소. 다룬 키는 지우고 남은 값은 확장에 담는다."""
+        """컴포넌트(루트, pedigree 의 조상·변형 포함)를 요소로 넣고 그 spdxId 를 돌려준다. 자리를 찾은 키는 지우고, 남은 값은 확장에 담는다."""
         work = copy.deepcopy(comp)
         kind = work.pop("type", None)
         ref = work.pop("bom-ref", None) or identity(comp)
@@ -221,11 +234,12 @@ class _Converter:
         return spdx_id
 
     def _times(self, el: dict, ref: str) -> None:
-        """facts 의 builtTime·releaseTime (bom-ref 로 찾는다)."""
+        """facts 에 그 bom-ref 의 시각(builtTime, releaseTime)이 있으면 요소에 적는다."""
         for key, value in ((self.facts.times.get(ref) if self.facts else None) or {}).items():
             el[key] = value
 
     def _service(self, service: dict) -> str:
+        """서비스를 software_Package 요소로 넣고 그 spdxId 를 돌려준다."""
         work = copy.deepcopy(service)
         ref = work.pop("bom-ref", None) or f"service:{work.get('name', '')}"
         spdx_id = self.ref.get(ref) or self._id(ref)
@@ -251,6 +265,7 @@ class _Converter:
 
     # ── 컴포넌트 필드 ──────────────────────────────────────────────────────
     def _external_references(self, el: dict, refs: list) -> None:
+        """externalReferences 를 externalRef 로 옮긴다. website 와 distribution 은 software_homePage, software_downloadLocation 에도 적는다."""
         out = []
         for r in refs:
             if not isinstance(r, dict) or not r.get("url"):
@@ -270,6 +285,7 @@ class _Converter:
             el["externalRef"] = out
 
     def _identifiers(self, el: dict, cpe, swid) -> None:
+        """cpe 와 swid 를 externalIdentifier 로 옮긴다."""
         out = []
         if cpe:
             out.append({"type": "ExternalIdentifier", "externalIdentifierType": "cpe23" if str(cpe).startswith("cpe:2.3") else "cpe22",
@@ -280,6 +296,7 @@ class _Converter:
             el["externalIdentifier"] = out
 
     def _hashes(self, el: dict, hashes: list) -> None:
+        """hashes 를 verifiedUsing 으로 옮긴다."""
         out = []
         for h in hashes:
             if isinstance(h, dict) and h.get("content"):
@@ -291,7 +308,11 @@ class _Converter:
             el["verifiedUsing"] = out
 
     def _parties(self, el: dict, work: dict) -> None:
-        """supplier → suppliedBy(Organization). publisher 는 supplier 가 없을 때 그 자리에. author·authors → originatedBy(Agent)."""
+        """컴포넌트를 만든 쪽을 요소에 적는다. SPDX 에 자리가 없는 것은 work 에 남겨 확장으로 가게 한다.
+            supplier           suppliedBy (Organization)
+            publisher          supplier 가 없을 때 suppliedBy
+            author, authors    originatedBy (Agent)
+            manufacturer       자리가 없다"""
         supplier = work.pop("supplier", None)
         publisher = work.pop("publisher", None)
         name = supplier.get("name") if isinstance(supplier, dict) else None
@@ -314,13 +335,15 @@ class _Converter:
             el["originatedBy"] = origins
         manufacturer = work.pop("manufacturer", None)
         if isinstance(manufacturer, dict) and manufacturer.get("name"):
-            work["manufacturer"] = manufacturer                                  # SPDX 에 제조사 자리가 없다 → 확장으로
+            work["manufacturer"] = manufacturer
 
     def _agent(self, name: str, kind: str = "Organization") -> str:
+        """이름으로 Organization 이나 Agent 요소를 넣고 그 spdxId 를 돌려준다."""
         prefix = "org" if kind == "Organization" else "agent"
         return self._element({"type": kind, "spdxId": self._id(f"{prefix}/{name}"), "creationInfo": self.ci, "name": name})
 
     def _pedigree(self, spdx_id: str, pedigree: dict, ext: list) -> None:
+        """pedigree 의 조상·변형·후손을 요소와 관계로 만든다. notes 는 첫 관계의 comment 로, 관계가 없으면 확장으로 간다. commits 와 patches 는 확장에 담는다."""
         notes = pedigree.get("notes")
         made = []
         for key, rel_type in (("ancestors", "descendantOf"), ("variants", "hasVariant"), ("descendants", "ancestorOf")):
@@ -336,6 +359,7 @@ class _Converter:
             ext.extend(_leaves({key: pedigree[key]}, "pedigree.") if pedigree.get(key) else [])
 
     def _licenses(self, spdx_id: str, licenses: list) -> None:
+        """licenses 를 hasDeclaredLicense 관계로 만든다. acknowledgement 가 concluded 인 것은 hasConcludedLicense 다."""
         declared, concluded = [], []
         for entry in licenses:
             if not isinstance(entry, dict):
@@ -351,7 +375,7 @@ class _Converter:
             self._rel("hasConcludedLicense", spdx_id, concluded)
 
     def _license(self, entry: dict) -> str | None:
-        """licenses[] 항목 하나 → simplelicensing_LicenseExpression 요소 id."""
+        """licenses[] 항목 하나를 simplelicensing_LicenseExpression 요소로 넣고 그 spdxId 를 돌려준다. id 도 식도 이름도 없으면 None 이다."""
         if entry.get("expression"):
             expression, name, url = entry["expression"], None, None
         else:
@@ -372,6 +396,7 @@ class _Converter:
         return self._element(el)
 
     def _model_card(self, el: dict, spdx_id: str, card: dict, ext: list) -> None:
+        """modelCard 의 값을 ai_* 와 aibom_* 속성으로 옮긴다 (modelParameters, quantitativeAnalysis, considerations). 남은 값은 확장에 담는다."""
         params = card.pop("modelParameters", None) or {}
         approach = params.pop("approach", None) or {}
         if isinstance(approach, dict) and approach.get("type"):
@@ -471,6 +496,7 @@ class _Converter:
         ext.extend(_leaves(card, "modelCard."))
 
     def _dataset(self, el: dict, entries: list, ext: list) -> None:
+        """data[] 의 값을 dataset_* 와 aibom_* 속성으로 옮긴다. 속성은 dataset 항목(없으면 첫 항목)에서 읽고, 남은 값은 확장에 담는다."""
         entries = [copy.deepcopy(e) for e in entries if isinstance(e, dict)]
         primary = next((e for e in entries if e.get("type") == "dataset"), entries[0] if entries else {})
         for e in entries:
@@ -529,6 +555,7 @@ class _Converter:
 
     # ── 관계 ────────────────────────────────────────────────────────────────
     def _dependencies(self) -> None:
+        """dependencies[] 와 모델 카드의 datasets ref 를 dependsOn 관계로 만들고, facts 의 역할을 더한다. 문서에 없는 요소를 가리키는 것은 건너뛴다."""
         rows: dict[str, list[str]] = {}
         for row in self.doc.get("dependencies") or []:
             if not isinstance(row, dict) or not row.get("ref"):
@@ -553,22 +580,22 @@ class _Converter:
         self._dataset_roles()
 
     def _dataset_roles(self) -> None:
-        """facts.roles → 모델 → 데이터셋 trainedOn(training) · testedOn(evaluation). dependsOn 은 그대로 둔다."""
-        by_type: dict[str, dict[str, list[str]]] = {"trainedOn": {}, "testedOn": {}}
+        """facts.roles 를 모델 → 데이터셋 관계로 만든다 (training 은 trainedOn, evaluation 은 testedOn). dependsOn 은 그대로 둔다."""
+        by_type: dict[str, dict[str, list[str]]] = {rel_type: {} for rel_type in RELATIONSHIP_BY_ROLE.values()}
         for (model_ref, dataset_ref), roles in (self.facts.roles if self.facts else {}).items():
             frm, to = self.ref.get(model_ref), self.ref.get(dataset_ref)
             if not frm or not to:
                 detail(f"[spdx] dataset role of unknown element skipped: {model_ref} -> {dataset_ref}")
                 continue
-            if "training" in roles:
-                by_type["trainedOn"].setdefault(frm, []).append(to)
-            if "evaluation" in roles:
-                by_type["testedOn"].setdefault(frm, []).append(to)
+            for role, rel_type in RELATIONSHIP_BY_ROLE.items():
+                if role in roles:
+                    by_type[rel_type].setdefault(frm, []).append(to)
         for rel_type, rows in by_type.items():
             for frm, targets in rows.items():
                 self._rel(rel_type, frm, list(dict.fromkeys(targets)))
 
     def _rel(self, rel_type: str, frm: str, to: list[str], comment: str | None = None) -> dict:
+        """관계 하나를 문서에 넣고 돌려준다. 같은 요소에서 같은 종류의 관계가 또 나오면 id 끝에 번호를 붙인다 (/2, /3 …)."""
         local = frm.split("#", 1)[1] if "#" in frm else frm
         base = f"{self.ns}#rel/{rel_type}/{local}"
         spdx_id, n = base, 2
@@ -582,7 +609,9 @@ class _Converter:
 
     # ── 값 넣기 ─────────────────────────────────────────────────────────────
     def _put(self, el: dict, ext: list, prop: str, value, key: str) -> None:
-        """v0.6 이 더한 속성: v0.6 이면 그 속성(prop)에, 3.0.1 이면 확장에 properties 키(key)로. 목록은 키 뒤에 0부터 인덱스."""
+        """v0.6 이 더한 속성의 값을 넣는다. 빈 값은 넣지 않는다.
+            v0.6     그 속성(prop)에
+            3.0.1    확장에 properties 키(key)로. 목록은 키 뒤에 0 부터 번호를 붙인다"""
         if value in (None, "", [], {}):
             return
         if self.v06:
@@ -593,7 +622,9 @@ class _Converter:
             ext.append((key, value))
 
     def _put_dict(self, el: dict, ext: list, prop: str, pairs: list[tuple], key: str, field: str | None) -> None:
-        """(인덱스, 키, 값) 목록. v0.6 이면 DictionaryEntry 배열로, 3.0.1 이면 "<키>:<인덱스>[:<칸>]" 이름의 확장 항목으로."""
+        """v0.6 이 더한 속성에 (번호, 키, 값) 목록을 넣는다.
+            v0.6     DictionaryEntry 배열로. 값이 모두 None 이면 키의 목록으로
+            3.0.1    "<key>:<번호>[:<field>]" 이름의 확장 항목으로"""
         if not pairs:
             return
         if self.v06:
@@ -602,6 +633,7 @@ class _Converter:
             ext.extend((f"{key}:{i}" + (f":{field}" if field else ""), k if v is None else v) for i, k, v in pairs)
 
     def _extension(self, el: dict, entries: list) -> None:
+        """(이름, 값) 목록을 요소의 CdxPropertiesExtension 으로 적는다. 빈 값은 뺀다."""
         items = [{"type": "extension_CdxPropertyEntry", "extension_cdxPropName": name, "extension_cdxPropValue": _text(value)}
                  for name, value in entries if name and value not in (None, "", [], {})]
         if items:
@@ -609,6 +641,7 @@ class _Converter:
 
 
 def _entry(key, value) -> dict:
+    """DictionaryEntry 를 만든다. 값이 None 이면 key 만 적는다."""
     out = {"type": "DictionaryEntry", "key": str(key)}
     if value is not None:
         out["value"] = _text(value)
@@ -616,22 +649,25 @@ def _entry(key, value) -> dict:
 
 
 def _set(target: dict, key: str, value) -> None:
+    """값이 비어 있지 않으면 target[key] 에 넣는다."""
     if value not in (None, "", [], {}):
         target[key] = value
 
 
 def _strings(values) -> list[str]:
+    """값을 문자열 목록으로 바꾼다. 문자열 하나면 그것만 든 목록이고, 빈 항목은 뺀다."""
     if isinstance(values, str):
         return [values]
     return [str(v) for v in values or [] if v not in (None, "")]
 
 
 def _text(value) -> str:
+    """값을 문자열로 바꾼다. 문자열이 아니면 JSON 으로 적는다."""
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
 def _leaves(value, prefix: str = "") -> list[tuple[str, object]]:
-    """남은 값을 (CycloneDX 경로, 값) 으로 편다. 배열 번호는 뺀다. properties 는 그 안의 name 을 경로에 잇는다."""
+    """남은 값을 (CycloneDX 경로, 값) 의 목록으로 편다. 배열 번호는 빼고, properties 는 그 안의 name 을 경로에 잇는다."""
     out: list[tuple[str, object]] = []
     if isinstance(value, dict):
         for k, v in value.items():

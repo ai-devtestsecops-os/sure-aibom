@@ -112,7 +112,7 @@ def test_layers_stack_in_order_and_whiteouts_hide_only_lower_layers(tmp_path):
     upper = layer(("file", "app/new.txt", "new"), ("file", "app/.wh.old.txt", ""),
                   ("file", "app/.wh.same", ""), ("file", "app/same", "upper"),        # 같은 레이어의 것은 화이트아웃이 못 지운다
                   ("file", "etc/d/.wh..wh..opq", ""), ("file", "etc/d/y", "y"), gz=True)
-    layers, name = im.extract_image(docker_tar(tmp_path / "img.tar", [lower, upper]), tmp_path / "rootfs")
+    layers, name = im._extract_layers(docker_tar(tmp_path / "img.tar", [lower, upper]), tmp_path / "rootfs")
     assert (layers, name) == (2, "img:test")
     assert tree(tmp_path / "rootfs") == {"app/a.txt": "A", "app/new.txt": "new", "app/same": "upper", "etc/d/y": "y"}
 
@@ -124,7 +124,7 @@ def test_links_are_kept_inside_the_unpacked_tree_and_escapes_are_skipped(tmp_pat
                 ("symlink", "app/esc", "../../../../etc/passwd"),   # 밖으로 나가는 링크는 건너뛴다
                 ("file", "../evil", "evil"), ("file", "/rooted/file", "r"),
                 ("hardlink", "app/hard", "app/a.txt"), ("dev", "dev/null"))
-    im.extract_image(docker_tar(tmp_path / "img.tar", [one]), tmp_path / "rootfs")
+    im._extract_layers(docker_tar(tmp_path / "img.tar", [one]), tmp_path / "rootfs")
     got = tree(tmp_path / "rootfs")
     assert got["app/abs"] == "-> a.txt" and (tmp_path / "rootfs" / "app" / "abs").read_text() == "A"
     assert got["bin"] == "-> usr/bin" and got["rooted/file"] == "r" and got["app/hard"] == "A"
@@ -134,14 +134,14 @@ def test_links_are_kept_inside_the_unpacked_tree_and_escapes_are_skipped(tmp_pat
 def test_a_higher_layer_replaces_a_link_without_writing_through_it(tmp_path):
     lower = layer(("file", "real", "R"), ("symlink", "link", "real"), ("dir", "d"), ("file", "d/f", "f"), ("file", "plain", "p"))
     upper = layer(("file", "link", "L"), ("file", "d", "now a file"), ("dir", "plain"), ("file", "plain/inside", "i"))
-    im.extract_image(docker_tar(tmp_path / "img.tar", [lower, upper]), tmp_path / "rootfs")
+    im._extract_layers(docker_tar(tmp_path / "img.tar", [lower, upper]), tmp_path / "rootfs")
     assert tree(tmp_path / "rootfs") == {"real": "R", "link": "L", "d": "now a file", "plain/inside": "i"}
 
 
 def test_hardlink_to_a_lower_layer_file_and_image_without_tags(tmp_path):
     lower = layer(("file", "a", "A"))
     upper = layer(("hardlink", "b", "a"))
-    layers, name = im.extract_image(docker_tar(tmp_path / "img.tar", [lower, upper], tag=None), tmp_path / "rootfs")
+    layers, name = im._extract_layers(docker_tar(tmp_path / "img.tar", [lower, upper], tag=None), tmp_path / "rootfs")
     assert (layers, name) == (2, None) and tree(tmp_path / "rootfs") == {"a": "A", "b": "A"}
 
 
@@ -150,10 +150,10 @@ def test_oci_layout_picks_this_machines_platform(tmp_path, monkeypatch):
     images = {"amd64": [layer(("file", "arch", "amd64"))], "arm64": [layer(("file", "arch", "arm64"))]}
     for nested in (False, True):
         rootfs = tmp_path / f"rootfs{nested}"
-        layers, name = im.extract_image(oci_tar(tmp_path / f"{nested}.tar", images, nested=nested), rootfs)
+        layers, name = im._extract_layers(oci_tar(tmp_path / f"{nested}.tar", images, nested=nested), rootfs)
         assert (layers, name) == (1, "img:oci") and tree(rootfs) == {"arch": "arm64"}
     monkeypatch.setattr(im, "host_arch", lambda: "riscv64")           # 맞는 것이 없으면 첫 번째
-    im.extract_image(oci_tar(tmp_path / "first.tar", images, name=None), tmp_path / "first")
+    im._extract_layers(oci_tar(tmp_path / "first.tar", images, name=None), tmp_path / "first")
     assert tree(tmp_path / "first") == {"arch": "amd64"}
 
 
@@ -169,7 +169,7 @@ def test_manifest_json_with_several_images_picks_this_machines_platform(tmp_path
         _add(t, "./manifest.json", json.dumps(entries).encode())
         for name, data in blobs.items():
             _add(t, "./" + name, data)
-    assert im.extract_image(tmp_path / "multi.tar", tmp_path / "rootfs") == (1, "img:amd64")
+    assert im._extract_layers(tmp_path / "multi.tar", tmp_path / "rootfs") == (1, "img:amd64")
     assert tree(tmp_path / "rootfs") == {"arch": "amd64"}
 
 
@@ -185,7 +185,7 @@ def test_bad_image_tars_are_image_extraction_errors(tmp_path, make, message):
     path = tmp_path / "bad.tar"
     make(path)
     with pytest.raises(ImageExtractionError, match=message):
-        im.extract_image(path, tmp_path / "rootfs")
+        im._extract_layers(path, tmp_path / "rootfs")
 
 
 def _plain_tar(path: Path, files: dict[str, bytes]) -> None:

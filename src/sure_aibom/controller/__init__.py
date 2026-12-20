@@ -1,7 +1,8 @@
-"""명령 핸들러만 둔다. 명령마다 파일 하나, 함수 하나이고, service 의 함수와 하나씩 짝이다 (cmd_scan 과 scan, cmd_validate 와 validate).
-cli.py 가 부른다. 명령줄만 보면 아는 것(옵션 조합)을 확인하고, 짝인 service 함수를 부르고, 결과 줄을 찍고, 종료 코드를 돌려준다.
-service, domain, utils 만 가져다 쓴다 (engine 은 쓰지 않는다).
+"""명령을 service 에 전달하고, 돌려받은 결과로 응답한다.
+핸들러는 옵션 값을 service 에 전달하고, 반환된 결과를 출력과 종료 코드로 바꾼다. 그래서 service 는 명령줄에 의존하지 않는다.
+핸들러 파일 하나에는 핸들러 하나만 둔다. 핸들러 하나는 service 함수 하나와 대응한다 (cmd_scan → scan, cmd_validate → validate).
 
-    scan_controller.py       scan 명령
-    validate_controller.py   validate 명령
+    scan_controller.py       scan 명령 핸들러
+    validate_controller.py   validate 명령 핸들러
+    respond.py               Result 를 줄로 찍고 종료 코드로 바꾸기
 """

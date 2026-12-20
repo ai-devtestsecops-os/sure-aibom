@@ -1,14 +1,13 @@
-"""컨테이너 이미지를 디렉터리로 푼다 (M-BOM·D-BOM 단계용).
+"""이미지 tar 를 디렉터리로 푼다.
 
-cdxgen 은 대상이 이미지면 컨테이너 모드로 바뀌어 프로젝트 타입을 oci 로 강제하고 AI 수집을 건너뛴다. 그래서 이미지의
-M-BOM·D-BOM 단계(cdxgen -t ai, model.py, dataset.py)는 이미지를 푼 디렉터리에 대해 돌린다. syft 는 이미지를 그대로 스캔한다.
+    unpack_image   이미지 풀기
 
-    이미지 .tar (docker save, crane pull)        바로 푼다. 데몬도 네트워크도 필요 없다
-    이미지 이름 (alpine:3.20, ghcr.io/org/img)   container_tools.py 가 .tar 로 받은 뒤 푼다
+tar 의 안쪽 모양은 둘이다.
+    docker save, crane   manifest.json (Config, Layers)
+    OCI 레이아웃          index.json, blobs/
 
-tar 의 안쪽 모양은 둘이다. docker save·crane 의 manifest.json (Config, Layers) 과 OCI 레이아웃 (index.json, blobs/).
-레이어는 순서대로 겹쳐 쓰고 화이트아웃(.wh.<이름>, .wh..wh..opq)은 아래 레이어의 것을 지운다. 항목마다 tarfile 의
-data 필터를 거쳐 경로 탈출·장치 파일을 막고, 이미지 안 절대 경로를 가리키는 심볼릭 링크는 푼 디렉터리 안을 가리키게 고친다.
+레이어는 순서대로 겹쳐 쓴다. 화이트아웃(.wh.<이름>, .wh..wh..opq)은 아래 레이어의 것을 지운다.
+항목마다 tarfile 의 data 필터를 거쳐 경로 탈출과 장치 파일을 막고, 이미지 안의 절대 경로를 가리키는 심볼릭 링크는 푼 디렉터리 안을 가리키게 고친다.
 """
 from __future__ import annotations
 
@@ -18,20 +17,44 @@ import shutil
 import tarfile
 from pathlib import Path
 
+from ..utils.counts import plural
 from ..utils.exceptions import ImageExtractionError
 from ..utils.host import host_arch
+from .common.stage import stage, stage_failed
 
-WHITEOUT = ".wh."
-OPAQUE = ".wh..wh..opq"
+WHITEOUT = ".wh."                # 화이트아웃 항목 이름의 앞머리. 아래 레이어의 같은 이름을 지우라는 표시다 (.wh.<이름>)
+OPAQUE = ".wh..wh..opq"          # 그 디렉터리에 있는 아래 레이어의 것을 모두 지우라는 표시
+# 매니페스트가 아니라 인덱스(플랫폼별 매니페스트의 목록)임을 알리는 mediaType
 INDEX_MEDIA_TYPES = {"application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json"}
-NAME_ANNOTATIONS = ("org.opencontainers.image.ref.name", "io.containerd.image.name")
-ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+NAME_ANNOTATIONS = ("org.opencontainers.image.ref.name", "io.containerd.image.name")   # 이미지 이름을 담은 annotation 키
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"   # zstd 로 압축한 파일의 첫 4 바이트
 
 
 # ── .tar → 디렉터리 ───────────────────────────────────────────────────────────
 
-def extract_image(tar_path: Path, rootfs: Path) -> tuple[int, str | None]:
-    """이미지 tar 의 레이어를 rootfs 에 순서대로 푼다. (레이어 수, 이미지 이름). 이름은 tar 에 적힌 것(RepoTags 등)이 없으면 None."""
+def unpack_image(source: str | None, workdir: Path, failed: list[str]) -> tuple[str | None, str | None]:
+    """이미지 tar 를 workdir/rootfs 에 풀고 단계 줄을 찍는다. (파일을 읽을 디렉터리, tar 에 적힌 이미지 이름) 을 돌려주고, source 에 따라 다르다.
+        이미지 tar   (푼 폴더, tar 에 적힌 이미지 이름). 풀지 못하면 실패한 단계 줄을 찍고, failed 에 "unpacking image" 를 적고, (None, None) 을 돌려준다
+        디렉터리     (그 디렉터리, None) (풀 것이 없다)
+        None         (None, None) (이미지를 받지 못했다)"""
+    if source is None:
+        return None, None
+    if Path(source).is_dir():
+        return source, None
+    rootfs = workdir / "rootfs"
+    try:
+        layers, name = _extract_layers(Path(source), rootfs)
+    except ImageExtractionError as e:
+        stage_failed("Unpacking image", e)
+        failed.append("unpacking image")
+        return None, None
+    stage("Unpacking image", plural(layers, "layer"))
+    return str(rootfs), name
+
+
+def _extract_layers(tar_path: Path, rootfs: Path) -> tuple[int, str | None]:
+    """이미지 tar 의 레이어를 rootfs 에 순서대로 풀고 (레이어 수, tar 에 적힌 이미지 이름) 을 돌려준다. 적힌 이름이 없으면 None 이다.
+    풀지 못하면 ImageExtractionError 다."""
     rootfs.mkdir(parents=True, exist_ok=True)
     try:
         with tarfile.open(tar_path) as outer:
@@ -52,7 +75,7 @@ def extract_image(tar_path: Path, rootfs: Path) -> tuple[int, str | None]:
 
 
 def _layers_of(outer: tarfile.TarFile, members: dict[str, tarfile.TarInfo]) -> tuple[list[str], str | None]:
-    """레이어 항목 이름들(순서대로)과 이미지 이름. manifest.json 이 있으면 그것(docker save, crane), 없으면 OCI index.json."""
+    """(레이어 항목 이름들, 이미지 이름) 을 돌려준다. manifest.json 이 있으면 거기서, 없으면 index.json 에서 읽는다."""
     if "manifest.json" in members:
         entries = _json(outer, members, "manifest.json")
         if not isinstance(entries, list) or not entries:
@@ -67,7 +90,7 @@ def _layers_of(outer: tarfile.TarFile, members: dict[str, tarfile.TarInfo]) -> t
 
 
 def _resolve_index(outer, members, index: dict, name: str | None) -> tuple[dict, str | None]:
-    """OCI index → (이미지 매니페스트, 이름). 다중 플랫폼이면 이 머신의 것, 인덱스가 인덱스를 가리키면 따라 들어간다."""
+    """OCI 인덱스에서 (이미지 매니페스트, 이미지 이름) 을 찾아 돌려준다. 플랫폼이 여럿이면 이 머신의 것을 고르고, 인덱스가 인덱스를 가리키면 따라 들어간다."""
     descriptors = index.get("manifests") or []
     if not descriptors:
         raise ImageExtractionError("index.json lists no image")
@@ -80,12 +103,13 @@ def _resolve_index(outer, members, index: dict, name: str | None) -> tuple[dict,
 
 
 def _name_of(descriptor: dict) -> str | None:
+    """인덱스 항목에 적힌 이미지 이름 (NAME_ANNOTATIONS). 없으면 None 이다."""
     annotations = descriptor.get("annotations") or {}
     return next((annotations[k] for k in NAME_ANNOTATIONS if annotations.get(k)), None)
 
 
 def _for_this_machine(candidates: list[dict], platform_of) -> dict:
-    """이 머신의 (os, arch) 와 맞는 것, 없으면 첫 번째."""
+    """후보 가운데 이 머신의 (os, CPU 종류) 와 맞는 것을 돌려준다. 없으면 첫 번째다."""
     wanted = ("linux", host_arch())
     for candidate in candidates:
         try:
@@ -97,15 +121,18 @@ def _for_this_machine(candidates: list[dict], platform_of) -> dict:
 
 
 def _platform_of(obj: dict) -> tuple[str, str]:
+    """(os, CPU 종류) (예: ("linux", "amd64"))."""
     return (str(obj.get("os", "")), str(obj.get("architecture", "")))
 
 
 def _blob(digest: str) -> str:
+    """다이제스트가 가리키는 tar 안의 항목 이름 (sha256:ab12… → blobs/sha256/ab12…)."""
     algorithm, _, hex_digest = digest.partition(":")
     return f"blobs/{algorithm}/{hex_digest}"
 
 
 def _json(outer: tarfile.TarFile, members: dict[str, tarfile.TarInfo], name: str):
+    """tar 안의 JSON 항목을 읽어 돌려준다. 항목이 없거나 JSON 이 아니면 ImageExtractionError 다."""
     if name not in members:
         raise ImageExtractionError(f"{name} is missing")
     with outer.extractfile(members[name]) as f:
@@ -116,7 +143,7 @@ def _json(outer: tarfile.TarFile, members: dict[str, tarfile.TarInfo], name: str
 
 
 def _apply_layer(layer: tarfile.TarFile, rootfs: Path) -> None:
-    """레이어 하나를 rootfs 위에 겹친다. 화이트아웃은 아래 레이어의 것만 지우므로 이 레이어의 항목보다 먼저 처리한다."""
+    """레이어 하나를 rootfs 위에 겹쳐 쓴다. 화이트아웃을 먼저 처리하고 (아래 레이어의 것만 지운다) 이 레이어의 항목을 푼다."""
     members = layer.getmembers()
     for m in members:
         directory, base = os.path.split(m.name)
@@ -139,10 +166,12 @@ def _apply_layer(layer: tarfile.TarFile, rootfs: Path) -> None:
 
 
 def _filter_for(rootfs: Path):
+    """레이어 항목을 풀 때 쓸 필터. 절대 경로 심볼릭 링크를 rootfs 안을 가리키게 고친 다음 tarfile 의 data 필터에 넘긴다."""
     root = str(rootfs)
 
     def _filter(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
-        if member.issym() and member.linkname.startswith("/"):       # 이미지 안 절대경로 → 푼 디렉터리 안
+        """항목 하나를 고쳐 돌려준다. 풀면 안 되는 항목이면 tarfile 이 오류를 낸다."""
+        if member.issym() and member.linkname.startswith("/"):       # 이미지 안의 절대 경로 → rootfs 안의 상대 경로
             here = os.path.dirname(os.path.join(root, member.name.lstrip("/")))
             member = member.replace(linkname=os.path.relpath(os.path.join(root, member.linkname.lstrip("/")), here))
         return tarfile.data_filter(member, dest)
@@ -151,14 +180,14 @@ def _filter_for(rootfs: Path):
 
 
 def _safe_join(rootfs: Path, name: str) -> str | None:
-    """rootfs 안의 경로. 밖으로 나가면 None."""
+    """rootfs 안의 경로. rootfs 밖으로 나가는 이름이면 None 이다."""
     root = str(rootfs)
     path = os.path.normpath(os.path.join(root, name.lstrip("/")))
     return path if path == root or path.startswith(root + os.sep) else None
 
 
 def _clear(target: str, member: tarfile.TarInfo) -> None:
-    """아래 레이어의 항목과 종류가 다르면(파일 자리에 디렉터리, 링크 자리에 파일 등) 먼저 치운다. 링크를 통해 쓰지 않게."""
+    """풀 자리에 종류가 다른 것이 있으면 먼저 지운다 (파일 자리에 디렉터리, 링크 자리에 파일 등)."""
     if not os.path.lexists(target):
         return
     if member.isdir():
@@ -169,6 +198,7 @@ def _clear(target: str, member: tarfile.TarInfo) -> None:
 
 
 def _remove(path: str | None) -> None:
+    """파일, 링크, 디렉터리(안의 것까지)를 지운다. 없으면 아무것도 하지 않는다."""
     if path is None or not os.path.lexists(path):
         return
     if os.path.isdir(path) and not os.path.islink(path):
@@ -178,6 +208,7 @@ def _remove(path: str | None) -> None:
 
 
 def _remove_children(path: str | None) -> None:
+    """디렉터리 안의 것을 모두 지운다. 디렉터리는 남긴다."""
     if path is None or not os.path.isdir(path) or os.path.islink(path):
         return
     for child in os.listdir(path):

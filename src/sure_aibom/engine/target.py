@@ -1,34 +1,30 @@
-"""스캔 대상이 무엇인지 가린다. 대상은 디렉터리, 이미지 .tar, 이미지 이름 가운데 하나다.
+"""스캔 대상에 대한 확인과 이름. 대상은 디렉터리, 이미지 tar, 이미지 이름 가운데 하나다.
 
-    check_target   경로로 준 대상이 없으면 오류 문구. scan 이 도구를 돌리기 전에 부른다
-    is_archive     이미지 .tar 인가. 아니면(이미지 이름이면) container_tools.py 가 먼저 .tar 로 받는다
-    scan_root      대상의 (이름, 종류). merge.py 가 이것으로 문서의 루트 컴포넌트를 만든다
-
-디렉터리인지는 service 가 Path(target).is_dir() 로 본다.
+    check_target   경로로 준 대상이 있는지 확인
+    scan_root      대상의 이름과 종류
 """
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-ARCHIVE_SUFFIXES = (".tar", ".tar.gz", ".tgz")
-_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
+from ..utils.exceptions import StopError
+from ..utils.paths import is_archive
+
+_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")   # 윈도우 드라이브 경로의 앞머리 (C:\, D:/)
 
 
-def check_target(target: str) -> list[str]:
-    """경로로 준 대상이 없으면 오류 문구 하나, 문제가 없으면 빈 목록. 이미지 이름은 받아 봐야 알므로 여기서 보지 않는다."""
+def check_target(target: str) -> None:
+    """경로로 준 대상이 없으면 StopError 다. 경로로 보이지 않는 대상은 이미지 이름일 수 있어 확인하지 않는다."""
     if _looks_like_path(target) and not Path(target).exists():
-        return [f"target not found: {target}"]
-    return []
-
-
-def is_archive(target: str) -> bool:
-    return target.lower().endswith(ARCHIVE_SUFFIXES)
+        raise StopError(f"target not found: {target}")
 
 
 def scan_root(target: str, image_name: str | None = None) -> tuple[str, str]:
-    """스캔 대상의 (이름, 종류). 디렉터리는 마지막 경로 이름. 이미지는 tar 에 적힌 이름(aiapp:demo)이 있으면 그것,
-    없으면 .tar 는 파일 이름, 이미지 참조는 준 그대로."""
+    """대상의 (이름, 종류)를 돌려준다.
+        디렉터리   (폴더 이름, "directory")
+        이미지     (image_name, "image"). image_name 은 tar 에 적힌 이름이다 (예: aiapp:demo).
+                   None 이면 준 대상이 tar 일 때는 그 파일 이름을, 이미지 이름일 때는 그것을 그대로 쓴다"""
     path = Path(target)
     if path.is_dir():
         return (path.resolve().name or target, "directory")
@@ -36,5 +32,5 @@ def scan_root(target: str, image_name: str | None = None) -> tuple[str, str]:
 
 
 def _looks_like_path(target: str) -> bool:
-    """이미지 참조가 아니라 파일 경로로 준 것인가. 이미지 이름도 / 를 담으므로(ghcr.io/org/img) 앞머리와 .tar 로만 가른다."""
+    """경로로 보이는 대상인가 (/, ./, ../, ~, 드라이브 문자로 시작하거나 tar 파일 이름)."""
     return target.startswith(("/", "./", "../", "~")) or bool(_DRIVE.match(target)) or is_archive(target)

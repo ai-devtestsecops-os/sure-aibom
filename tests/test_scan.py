@@ -16,6 +16,10 @@ from pathlib import Path
 import pytest
 
 import sure_aibom.engine.common.hub as hub
+import sure_aibom.engine.cdxgen as cdxgen_engine
+import sure_aibom.engine.container_tools as container_tools_engine
+import sure_aibom.engine.image_tar as image_tar_engine
+import sure_aibom.engine.syft as syft_engine
 import sure_aibom.service.scan_service as scan_service
 from sure_aibom.utils.exceptions import RunnerError
 from sure_aibom.cli import main
@@ -311,18 +315,18 @@ def test_an_image_target_is_unpacked_and_the_unpacked_directory_is_scanned(tmp_p
         (tmp_path / "work").mkdir(exist_ok=True)
         return str(tmp_path / "work")
     monkeypatch.setattr(scan_service.tempfile, "mkdtemp", mkdtemp)
-    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: seen.setdefault("syft", target) and {
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: seen.setdefault("syft", target) and {
         "bomFormat": "CycloneDX", "specVersion": "1.7",
         "components": [{"bom-ref": "a", "type": "library", "name": "a", "version": "1", "purl": "pkg:pypi/a@1"}]})
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: seen.setdefault("cdxgen", (target, Path(target).is_dir())) and {
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: seen.setdefault("cdxgen", (target, Path(target).is_dir())) and {
         "bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
-    monkeypatch.setattr(scan_service, "pull_image", lambda ref, workdir: seen.setdefault("pull", ref) and (workdir / "image.tar", "crane"))
+    monkeypatch.setattr(container_tools_engine, "_pull", lambda ref, workdir: seen.setdefault("pull", ref) and (workdir / "image.tar", "crane"))
 
     def extract(tar, rootfs):
         rootfs.mkdir()
         seen["extract"] = tar
         return 2, "some:tag"
-    monkeypatch.setattr(scan_service, "extract_image", extract)
+    monkeypatch.setattr(image_tar_engine, "_extract_layers", extract)
 
     out = tmp_path / "i.json"
     assert cli.main(["scan", "some-image:latest", "-o", str(out)]) == 0
@@ -350,10 +354,10 @@ def test_an_image_target_is_unpacked_and_the_unpacked_directory_is_scanned(tmp_p
 def test_an_image_that_cannot_be_pulled_skips_the_m_bom_and_exits_2(tmp_path, monkeypatch, capsys):
     import sure_aibom.cli as cli
     from sure_aibom.utils.exceptions import RunnerError
-    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7",
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7",
         "components": [{"bom-ref": "a", "type": "library", "name": "a", "version": "1", "purl": "pkg:pypi/a@1"}]})
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: pytest.fail("이미지를 못 풀었는데 cdxgen 을 돌렸다"))
-    monkeypatch.setattr(scan_service, "pull_image", lambda ref, workdir: (_ for _ in ()).throw(RunnerError("could not fetch some-image:latest\ndocker: daemon down")))
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: pytest.fail("이미지를 못 풀었는데 cdxgen 을 돌렸다"))
+    monkeypatch.setattr(container_tools_engine, "_pull", lambda ref, workdir: (_ for _ in ()).throw(RunnerError("could not fetch some-image:latest\ndocker: daemon down")))
     out = tmp_path / "i.json"
     assert cli.main(["scan", "some-image:latest", "-o", str(out)]) == 2
     lines = capsys.readouterr().err.splitlines()
@@ -368,9 +372,9 @@ def test_an_image_that_cannot_be_pulled_skips_the_m_bom_and_exits_2(tmp_path, mo
 def test_a_tar_that_is_not_an_image_fails_the_unpacking_step_and_exits_2(tmp_path, monkeypatch, capsys):
     """이미지가 아닌 .tar 는 풀기 단계만 실패로 적고(ImageExtractionError), S-BOM 은 쓰고 2 로 끝낸다."""
     import sure_aibom.cli as cli
-    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7",
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7",
         "components": [{"bom-ref": "a", "type": "library", "name": "a", "version": "1", "purl": "pkg:pypi/a@1"}]})
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: pytest.fail("이미지를 못 풀었는데 cdxgen 을 돌렸다"))
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: pytest.fail("이미지를 못 풀었는데 cdxgen 을 돌렸다"))
     tar = tmp_path / "plain.tar"
     with tarfile.open(tar, "w") as t:
         info = tarfile.TarInfo("README")
@@ -412,7 +416,7 @@ def test_an_image_tar_yields_the_models_inside_it(tmp_path):
 def test_a_missing_path_target_is_an_error_not_an_image(tmp_path, capsys):
     """경로처럼 생긴 대상이 없으면 이미지 이름으로 넘기지 않고 바로 2 로 끝낸다 (오타가 빈 BOM 이 되지 않게)."""
     out = tmp_path / "bom.json"
-    for target in (str(tmp_path / "nope"), "./nope", "../nope", "~/definitely-not-here", "missing-image.tar"):
+    for target in (str(tmp_path / "nope"), "./nope", "../nope", "~/definitely-not-here", "~no-such-user-here/x", "missing-image.tar"):
         assert main(["scan", target, "-o", str(out)]) == 2, target
         assert "error: target not found" in capsys.readouterr().err
     assert not out.exists()
@@ -425,8 +429,8 @@ def test_one_failing_tool_still_writes_the_bom_but_exits_2(tmp_path, monkeypatch
 
     def broken(target, workdir):
         raise RunnerError("syft exited with 1\nfirst detail\nlast detail")
-    monkeypatch.setattr(scan_service, "run_syft", broken)
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
+    monkeypatch.setattr(syft_engine, "_run_syft", broken)
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
         {"bom-ref": "m", "type": "machine-learning-model", "name": "m", "purl": "pkg:generic/m"}]})
     out = tmp_path / "bom.json"
     assert cli.main(["scan", str(FIXTURE), "-o", str(out)]) == 2
@@ -445,7 +449,7 @@ def test_a_tool_output_that_is_not_json_fails_that_step_and_the_scan_exits_2(tmp
         Path(cmd[cmd.index("-o") + 1].split("=", 1)[1]).write_text('{"bomFormat": "CycloneDX", "components": [', encoding="utf-8")
         return type("P", (), {"returncode": 0, "stderr": ""})()
     monkeypatch.setattr(syft, "run", run)
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": [
         {"bom-ref": "m", "type": "machine-learning-model", "name": "m", "purl": "pkg:generic/m"}]})
     out = tmp_path / "bom.json"
     assert cli.main(["scan", str(FIXTURE), "-o", str(out)]) == 2
@@ -464,8 +468,8 @@ def test_when_both_tools_fail_nothing_is_written_and_the_scan_exits_2(tmp_path, 
         def run(target, workdir):
             raise RunnerError(f"{name} exited with 1")
         return run
-    monkeypatch.setattr(scan_service, "run_syft", broken("syft"))
-    monkeypatch.setattr(scan_service, "run_cdxgen", broken("cdxgen"))
+    monkeypatch.setattr(syft_engine, "_run_syft", broken("syft"))
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", broken("cdxgen"))
     monkeypatch.setattr(scan_service, "discover_services", lambda *a, **k: pytest.fail("BOM 이 없는데 뒤 단계를 돌렸다"))
     out = tmp_path / "bom.json"
     assert cli.main(["scan", str(FIXTURE), "-o", str(out)]) == 2
@@ -476,24 +480,25 @@ def test_when_both_tools_fail_nothing_is_written_and_the_scan_exits_2(tmp_path, 
     assert not out.exists()
 
 
+
 def test_the_merge_runs_after_the_steps_that_fill_the_cdxgen_document(tmp_path, monkeypatch):
     """cdxgen 문서를 고치는 단계(AI 서비스, M-BOM 보강, D-BOM)가 다 돈 뒤에 syft 문서와 병합한다. 병합이 받는 문서에는 D-BOM 이 만든 데이터셋이 이미 있다."""
     order: list[str] = []
     seen: dict = {}
-    for name in ("discover_services", "enrich_local_models", "enrich_hub_models", "enrich_with_owasp_aibom_generator", "discover_datasets", "regulate"):
+    for name in ("discover_services", "enrich_local_models", "enrich_hub_models", "enrich_with_owasp_aibom_generator", "generate_dbom", "place_regulation_fields"):
         monkeypatch.setattr(scan_service, name, lambda *a, _real=getattr(scan_service, name), _name=name, **k: order.append(_name) or _real(*a, **k))
-    real_merge = scan_service.merge
+    real_merge = scan_service.merge_boms
 
-    def merge(docs, **k):
-        order.append("merge")
+    def merge_boms(docs, **k):
+        order.append("merge_boms")
         seen["datasets"] = sorted(c["bom-ref"] for d in docs for c in d.get("components") or [] if c.get("type") == "data")
         return real_merge(docs, **k)
-    monkeypatch.setattr(scan_service, "merge", merge)
-    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(scan_service, "merge_boms", merge_boms)
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
     doc = scan(FIXTURE, tmp_path / "b.json", "--data", str(FIXTURE / "data"))
-    assert order == ["discover_services", "enrich_local_models", "enrich_hub_models", "enrich_with_owasp_aibom_generator", "discover_datasets",
-                     "merge", "regulate"]
+    assert order == ["discover_services", "enrich_local_models", "enrich_hub_models", "enrich_with_owasp_aibom_generator", "generate_dbom",
+                     "merge_boms", "place_regulation_fields"]
     assert seen["datasets"] == [LOCAL_REF, IMDB_REF]                                     # --data 의 로컬 데이터와 src/train.py 의 load_dataset
     assert {c["bom-ref"] for c in doc["components"] if c["type"] == "data"} == {LOCAL_REF, IMDB_REF}
 
@@ -507,8 +512,8 @@ def test_without_data_paths_the_project_has_no_local_dataset(tmp_path):
 
 def test_a_data_path_without_data_files_is_a_warning(tmp_path, monkeypatch, capsys):
     import sure_aibom.cli as cli
-    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "notes.md").write_text("x", encoding="utf-8")
     assert cli.main(["scan", str(FIXTURE), "-o", str(tmp_path / "b.json"), "--data", str(tmp_path / "docs")]) == 0
@@ -516,8 +521,8 @@ def test_a_data_path_without_data_files_is_a_warning(tmp_path, monkeypatch, caps
 
 
 def test_hub_datasets_in_data_join_the_ones_in_code_and_a_failed_lookup_is_a_warning(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(scan_service, "run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
-    monkeypatch.setattr(scan_service, "run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(syft_engine, "_run_syft", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
+    monkeypatch.setattr(cdxgen_engine, "_run_cdxgen", lambda target, workdir: {"bomFormat": "CycloneDX", "specVersion": "1.7", "components": []})
     monkeypatch.setattr(hub, "fetch_dataset_info", lambda hf_id, revision=None: recorded("dataset", hf_id))
     doc = scan(FIXTURE, tmp_path / "b.json", "--data", "hf://datasets/stanfordnlp/imdb@e6281661", "--data", "hf://datasets/acme/missing")
     imdb = next(c for c in doc["components"] if c["bom-ref"] == IMDB_REF)              # src/train.py 의 load_dataset 과 합쳐져 하나

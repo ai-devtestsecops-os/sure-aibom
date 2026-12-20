@@ -2,6 +2,9 @@
 import os
 import sys
 
+import pytest
+
+from sure_aibom.utils.exceptions import StopError
 from sure_aibom.utils.json_file import read_json, write_json
 
 
@@ -27,21 +30,24 @@ def test_write_json_ends_quietly_when_the_reader_of_stdout_has_gone(monkeypatch)
             stdout.flush()                                                        # 남은 것을 내보내도 오류가 없다
 
 
-def test_write_json_returns_the_reason_it_could_not_write(tmp_path):
-    assert write_json({"a": 1}, str(tmp_path / "bom.json")) is None               # 썼으면 None
+def test_write_json_raises_the_reason_it_could_not_write(tmp_path):
+    write_json({"a": 1}, str(tmp_path / "bom.json"))                              # 썼으면 조용히 끝난다
     (tmp_path / "file").write_text("x", encoding="utf-8")
     for path in (tmp_path, tmp_path / "file" / "bom.json"):                       # 그 이름의 폴더가 있다, 윗 경로가 파일이다
-        assert write_json({"a": 1}, str(path)).startswith(f"cannot write {path} (")
+        with pytest.raises(StopError) as stopped:
+            write_json({"a": 1}, str(path))
+        assert len(stopped.value.reasons) == 1 and stopped.value.reasons[0].startswith(f"cannot write {path} (")
 
 
-def test_read_json_returns_the_value_or_the_reason_it_could_not_be_read(tmp_path):
+def test_read_json_returns_the_value_or_raises_the_reason_it_could_not_be_read(tmp_path):
     good = tmp_path / "good.json"
     good.write_text('{"a": 1}', encoding="utf-8")
-    assert read_json(str(good)) == ({"a": 1}, None)
+    assert read_json(str(good)) == {"a": 1}
     broken = tmp_path / "broken.json"
     broken.write_text("{", encoding="utf-8")
     utf16 = tmp_path / "utf16.json"
     utf16.write_text('{"a": 1}', encoding="utf-16")
     for path in (tmp_path / "nope.json", broken, utf16):                        # 없는 파일, JSON 이 아닌 파일, UTF-8 이 아닌 파일
-        value, error = read_json(str(path))
-        assert value is None and error.startswith(f"cannot read {path} (")
+        with pytest.raises(StopError) as stopped:
+            read_json(str(path))
+        assert len(stopped.value.reasons) == 1 and stopped.value.reasons[0].startswith(f"cannot read {path} (")

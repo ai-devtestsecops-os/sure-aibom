@@ -1,7 +1,14 @@
-"""facts — CycloneDX 문서에 자리가 없어 메모리로만 들고 가는 값 (데이터셋 역할, 생성·공개 시각). SPDX 변환기만 읽는다."""
+"""facts — CycloneDX 문서에 자리가 없어 SPDX 출력에만 나가는 값 (데이터셋 역할, 생성·공개 시각).
+컴포넌트의 프로퍼티로 적어 두었다가 Facts 로 옮기고, SPDX 변환기만 읽는다."""
 import pytest
 
-from sure_aibom.domain.facts import Facts, _normalize_time
+from sure_aibom.engine.common.facts import Facts, _normalize_time, move_notes, note_release_time, note_role, repoint_roles
+
+TRAINED, TESTED, RELEASED = ("aibom-internal:spdx:" + name for name in ("trainedOn", "testedOn", "releaseTime"))   # 적어 두는 프로퍼티의 이름
+
+
+def prop(name: str, value: str) -> dict:
+    return {"name": name, "value": value}
 
 
 @pytest.mark.parametrize("value, expected", [
@@ -29,19 +36,53 @@ def test_roles_and_times_are_checked_and_unreadable_times_are_ignored():
         facts.set_time("m", "validUntilTime", "2030-01-01T00:00:00Z")
 
 
-def test_repoint_follows_a_changed_bom_ref_and_merges_into_the_survivor():
+def test_notes_are_written_on_the_component_as_properties():
+    """적어 두는 값은 컴포넌트의 프로퍼티가 된다. 같은 역할은 한 번만 적히고, 공개한 시각은 나중 값만 남으며, 못 읽는 시각은 적지 않는다."""
+    model = {"bom-ref": "m", "properties": [prop("cdx:ai:kind", "model")]}
+    note_role(model, "d1", "evaluation")
+    note_role(model, "d2", "training")
+    note_role(model, "d1", "training")
+    note_role(model, "d1", "training")
+    note_release_time(model, "2024-02-19T11:06:12.000Z")
+    note_release_time(model, "2024-01-04")                                 # 못 읽는 값은 아무것도 안 적는다
+    note_release_time(model, "2025-01-01T09:00:00+09:00")
+    assert model["properties"] == [prop("cdx:ai:kind", "model"), prop(TESTED, "d1"), prop(TRAINED, "d2"), prop(TRAINED, "d1"),
+                                   prop(RELEASED, "2025-01-01T00:00:00Z")]
+    bare = {"bom-ref": "d"}
+    note_release_time(bare, "yesterday")
+    assert "properties" not in bare                                        # 적을 것이 없으면 properties 를 만들지 않는다
+    with pytest.raises(ValueError):
+        note_role(model, "d1", "validation")
+
+
+def test_repoint_roles_follows_a_changed_dataset_ref_and_keeps_one_of_each():
+    """데이터셋의 bom-ref 가 바뀌면 적어 둔 역할이 따라간다. 돌린 것은 맨 뒤에 다시 적히고, 새 bom-ref 로 같은 역할이 이미 있으면 하나만 남는다."""
+    a = {"bom-ref": "a", "properties": [prop(TRAINED, "old"), prop("cdx:ai:kind", "model"), prop(TESTED, "old"), prop(TRAINED, "keep"),
+                                        prop(RELEASED, "2024-01-01T00:00:00Z")]}
+    b = {"bom-ref": "b", "properties": [prop(TRAINED, "new"), prop(TRAINED, "old")]}
+    c = {"bom-ref": "c"}
+    repoint_roles([a, b, c], "old", "new")
+    repoint_roles([a, b, c], "same", "same")
+    assert a["properties"] == [prop("cdx:ai:kind", "model"), prop(TRAINED, "keep"), prop(RELEASED, "2024-01-01T00:00:00Z"),
+                               prop(TRAINED, "new"), prop(TESTED, "new")]
+    assert b["properties"] == [prop(TRAINED, "new")] and c == {"bom-ref": "c"}
+
+
+def test_move_notes_moves_the_noted_values_into_facts_and_removes_the_properties():
+    """적어 둔 값은 Facts 로 옮겨지고 그 프로퍼티는 컴포넌트에서 없어진다. 다른 프로퍼티와 원래 목록은 그대로이고, 적어 둔 것뿐이던
+    properties 는 없어진다. 공개한 시각이 여럿이면 먼저 나온 값이다."""
+    props = [prop(TESTED, "d1"), prop("cdx:ai:kind", "model"), prop(TRAINED, "d2"), prop(TRAINED, "d1"),
+             prop(RELEASED, "2024-01-01T00:00:00Z"), prop(RELEASED, "2025-01-01T00:00:00Z")]
+    model = {"bom-ref": "old-m", "properties": props}
+    only = {"bom-ref": "d", "properties": [prop(RELEASED, "2023-01-01T00:00:00Z")]}
+    plain = {"bom-ref": "p", "properties": [prop("x", "y")]}
     facts = Facts()
-    facts.add_role("m", "old", "training")
-    facts.add_role("m", "new", "evaluation")
-    facts.add_role("old-model", "x", "training")
-    facts.set_time("old", "releaseTime", "2024-01-01T00:00:00Z")
-    facts.set_time("new", "builtTime", "2023-01-01T00:00:00Z")
-    facts.set_time("new", "releaseTime", "2025-01-01T00:00:00Z")           # 남는 쪽의 값이 이긴다
-    facts.repoint("old", "new")
-    facts.repoint("old-model", "m2")
-    facts.repoint("same", "same")
-    assert facts.roles == {("m", "new"): {"training", "evaluation"}, ("m2", "x"): {"training"}}
-    assert facts.times == {"new": {"builtTime": "2023-01-01T00:00:00Z", "releaseTime": "2025-01-01T00:00:00Z"}}
+    for comp, ref in ((model, "m"), (only, "d"), (plain, "p"), ({"bom-ref": "q"}, "q")):
+        move_notes(comp, ref, facts)
+    assert list(facts.roles.items()) == [(("m", "d1"), {"evaluation", "training"}), (("m", "d2"), {"training"})]   # 쌍은 처음 적힌 순서다
+    assert facts.times == {"m": {"releaseTime": "2024-01-01T00:00:00Z"}, "d": {"releaseTime": "2023-01-01T00:00:00Z"}}
+    assert model["properties"] == [prop("cdx:ai:kind", "model")] and len(props) == 6 and "properties" not in only
+    assert plain["properties"] == [prop("x", "y")]
 
 
 def test_repoint_all_moves_many_refs_at_once_and_keeps_the_order():

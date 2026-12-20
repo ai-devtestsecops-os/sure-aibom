@@ -1,10 +1,14 @@
-"""BOM 문서를 고른 스키마로 검증한다. 형식은 문서에서 알아낸다 (bomFormat 이 있으면 CycloneDX, @context 가 있으면 SPDX).
+"""BOM 문서를 스키마로 검증한다.
 
-    CycloneDX   "1.7" 공식 CycloneDX 1.7 (properties 형) · "v0.6" aibom-v0.6 CycloneDX (typed 형)      draft-07
-    SPDX        "3.0.1" 공식 SPDX 3.0.1 · "v0.6" aibom-v0.6 SPDX (aibom_* 속성)                        2020-12
+    detect_format   문서의 형식 (cyclonedx, spdx)
+    validate_doc    형식과 spec 이 고른 스키마 하나로 하는 검증
 
-스키마는 engine/common/schemas/ 에 있고, 쌍마다 어느 파일인지는 domain/formats.py 의 표에 적혀 있다.
-자동으로 다른 스키마를 시도하지 않는다 — spec 이 그 형식의 것이 아니면 _schema_for 가 None 이다."""
+    형식        spec                                                                              스키마 초안
+    cyclonedx   1.7 (공식 CycloneDX 1.7, properties 형) · v0.6 (aibom-v0.6 CycloneDX, typed 형)   draft-07
+    spdx        3.0.1 (공식 SPDX 3.0.1) · v0.6 (aibom-v0.6 SPDX, aibom_* 속성)                    2020-12
+
+스키마 파일은 engine/common/schemas/ 에 있고, 파일 이름은 domain/formats.py 의 표에서 읽는다. 다른 스키마를 자동으로 시도하지 않는다.
+어긋난 곳은 스무 줄까지 화면에 찍는다."""
 from __future__ import annotations
 
 import json
@@ -17,59 +21,55 @@ from jsonschema.exceptions import best_match
 from referencing import Registry, Resource
 
 from ..domain.formats import SPEC_BY_FORMAT
+from ..utils.exceptions import StopError
 from ..utils.log import log
 
-SCHEMA_DIR = Path(str(files("sure_aibom.engine.common") / "schemas"))   # 패키지 안. 편집 설치·wheel 설치 어디서든 같은 위치
-# CycloneDX 스키마 둘(domain/formats.py 의 표)이 $ref 로 가리키는 파일들. 검증할 때 그 둘과 함께 읽어 둔다
+SCHEMA_DIR = Path(str(files("sure_aibom.engine.common") / "schemas"))   # 스키마 폴더 (패키지 안. 편집 설치·wheel 설치 어디서든 같은 위치)
+# CycloneDX 스키마 둘이 $ref 로 가리키는 파일들
 CDX_REFERENCED_SCHEMAS = ("cryptography-defs.schema.json", "jsf-0.82.schema.json", "spdx.schema.json")
 
 
-def detect_format(doc: dict) -> str | None:
-    """문서의 형식. CycloneDX 는 bomFormat, SPDX 3 JSON-LD 는 @context 로 안다. 둘 다 아니면 None."""
-    if not isinstance(doc, dict):
-        return None
-    if "bomFormat" in doc:
+def detect_format(doc: dict, path: str) -> str:
+    """문서의 형식을 돌려준다. 어느 쪽도 아니면 StopError 다.
+        bomFormat 이 있다             "cyclonedx"
+        @context 나 @graph 가 있다    "spdx"
+        path   문서를 읽은 파일의 경로 (오류 글에 적는다)"""
+    if isinstance(doc, dict) and "bomFormat" in doc:
         return "cyclonedx"
-    if "@context" in doc or "@graph" in doc:
+    if isinstance(doc, dict) and ("@context" in doc or "@graph" in doc):
         return "spdx"
-    return None
+    raise StopError(f"not a CycloneDX or SPDX document (no bomFormat or @context): {path}")
 
 
 def validate_doc(doc: dict, fmt: str, spec: str) -> bool:
-    """형식에 맞는 검사기로 넘긴다. spec 이 그 형식의 것이 아니면 ValueError."""
-    if _schema_for(fmt, spec) is None:
-        raise ValueError(f"{spec} 은 {fmt} 의 스키마가 아니다")
+    """문서를 형식과 spec 이 고른 스키마로 검증하고, 맞는지를 돌려준다. 어긋난 곳은 화면에 찍는다. 형식에 없는 spec 이면 ValueError 다."""
     return (_validate_cdx if fmt == "cyclonedx" else _validate_spdx)(doc, spec)
 
 
-def _schema_for(fmt: str, spec: str) -> Path | None:
-    """형식과 spec 에 맞는 스키마 파일. 파일 이름은 domain/formats.py 의 표에서 읽는다. spec 이 그 형식의 것이 아니면 None."""
+def _schema_for(fmt: str, spec: str) -> Path:
+    """형식과 spec 에 맞는 스키마 파일의 경로를 돌려준다. 형식에 없는 spec 이면 ValueError 다."""
     row = SPEC_BY_FORMAT.get(fmt, {}).get(spec)
-    return SCHEMA_DIR / row.schema if row else None
+    if row is None:
+        raise ValueError(f"{fmt} 의 spec 은 {tuple(SPEC_BY_FORMAT.get(fmt, {}))} 중 하나여야 한다: {spec!r}")
+    return SCHEMA_DIR / row.schema
 
 
 def _validate_cdx(doc: dict, spec: str) -> bool:
-    """CycloneDX 문서를 spec 이 고른 스키마 하나로만 검사한다. "1.7" 은 공식 CycloneDX 1.7 (properties 형),
-    "v0.6" 은 aibom-v0.6 CycloneDX 스키마 (typed 형). 자동으로 다른 쪽을 시도하지 않는다."""
-    schema = _schema_for("cyclonedx", spec)
-    if schema is None:
-        raise ValueError(f"spec 은 {tuple(SPEC_BY_FORMAT['cyclonedx'])} 중 하나여야 한다: {spec!r}")
-    errors = _cdx_errors(doc, schema)
+    """CycloneDX 문서를 spec 이 고른 스키마로 검증하고, 맞는지를 돌려준다. 어긋난 곳은 화면에 찍는다."""
+    errors = _cdx_errors(doc, _schema_for("cyclonedx", spec))
     _report(errors)
     return not errors
 
 
 def _validate_spdx(doc: dict, spec: str) -> bool:
-    """SPDX 3.0.1 JSON-LD 문서를 spec 이 고른 스키마 하나로만 검사한다. "3.0.1" 은 공식 스키마, "v0.6" 은 aibom-v0.6 SPDX 스키마."""
-    schema = _schema_for("spdx", spec)
-    if schema is None:
-        raise ValueError(f"spec 은 {tuple(SPEC_BY_FORMAT['spdx'])} 중 하나여야 한다: {spec!r}")
-    errors = _spdx_errors(doc, schema)
+    """SPDX 3.0.1 JSON-LD 문서를 spec 이 고른 스키마로 검증하고, 맞는지를 돌려준다. 어긋난 곳은 화면에 찍는다."""
+    errors = _spdx_errors(doc, _schema_for("spdx", spec))
     _report(errors)
     return not errors
 
 
 def _cdx_errors(doc: dict, schema_path: Path) -> list[str]:
+    """CycloneDX 문서가 스키마에 어긋난 곳을 "경로: 이유" 목록으로 돌려준다. $ref 가 가리키는 스키마도 함께 읽어 둔다."""
     registry = Registry()
     for name in (*(row.schema for row in SPEC_BY_FORMAT["cyclonedx"].values()), *CDX_REFERENCED_SCHEMAS):
         schema = _load(SCHEMA_DIR / name)
@@ -82,6 +82,8 @@ def _cdx_errors(doc: dict, schema_path: Path) -> list[str]:
 
 
 def _spdx_errors(doc: dict, schema_path: Path) -> list[str]:
+    """SPDX 문서가 스키마에 어긋난 곳을 "경로: 이유" 목록으로 돌려준다.
+    문서의 겉모양(@context, @graph)을 먼저 보고, 맞으면 @graph 항목마다 그 type 의 클래스 정의로 검사한다. 이유는 300 자까지다."""
     schema = _load(schema_path)
     head = jsonschema.Draft202012Validator({
         "type": "object", "required": ["@context", "@graph"],
@@ -106,8 +108,8 @@ def _spdx_errors(doc: dict, schema_path: Path) -> list[str]:
 
 @lru_cache(maxsize=256)
 def _class_validator(schema_path: Path, cls: str) -> jsonschema.Draft202012Validator:
-    """@graph 항목 하나를 그 클래스 정의로만 검사하는 검사기. 스키마 원문은 항목마다 78개 클래스의 anyOf 를 다 대 보라 문서 하나에
-    수십 초가 걸리는데, 항목의 type 이 곧 클래스라 그것만 대 보면 같은 결과를 훨씬 빨리 낸다."""
+    """@graph 항목 하나를 그 클래스 정의로만 검사하는 검사기를 돌려준다.
+    스키마 원문은 항목마다 78개 클래스의 anyOf 를 다 대 보아 문서 하나에 수십 초가 걸린다. 항목의 type 이 곧 클래스라 그것만 대 보면 결과는 같고 훨씬 빠르다."""
     schema = _load(schema_path)
     wrapper = {"$schema": schema.get("$schema"), "$defs": schema["$defs"], "type": "object",
                "allOf": [{"$ref": f"#/$defs/{cls}"}], "unevaluatedProperties": False}
@@ -116,11 +118,13 @@ def _class_validator(schema_path: Path, cls: str) -> jsonschema.Draft202012Valid
 
 @lru_cache(maxsize=8)
 def _load(path: Path) -> dict:
+    """스키마 파일을 읽어 돌려준다."""
     with path.open(encoding="utf-8") as fh:
         return json.load(fh)
 
 
 def _report(messages: list[str]) -> None:
+    """어긋난 곳을 스무 줄까지 화면에 찍는다. 더 있으면 남은 수를 한 줄로 찍는다."""
     for m in messages[:20]:
         log(f"[sure-aibom]   {m}")
     if len(messages) > 20:

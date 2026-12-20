@@ -30,7 +30,7 @@ def test_cdxgen_gets_an_absolute_target(tmp_path, monkeypatch):
     monkeypatch.setattr(cdxgen, "run", run)
     (tmp_path / "acme" / "project").mkdir(parents=True)
     monkeypatch.chdir(tmp_path)
-    cdxgen.run_cdxgen("acme/project", tmp_path)
+    cdxgen._run_cdxgen("acme/project", tmp_path)
     assert seen["cmd"][1] == str(tmp_path / "acme" / "project")
 
 
